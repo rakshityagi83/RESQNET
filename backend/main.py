@@ -17,6 +17,7 @@ from gdacs_service import fetch_live_india, fetch_historical_india, GDACSUnavail
 import os
 import json
 from warehouse_discovery import router as warehouse_discovery_router
+from readiness_api import router as readiness_router
 from recommendation_api import router as recommendation_router
 from routing import router as routing_router
 import uuid
@@ -46,6 +47,7 @@ app = FastAPI(
 app.include_router(warehouse_discovery_router)
 app.include_router(recommendation_router)
 app.include_router(routing_router)
+app.include_router(readiness_router)
 configure_browser_cors(app)
 
 @app.get("/")
