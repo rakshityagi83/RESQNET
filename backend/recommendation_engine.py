@@ -173,22 +173,50 @@ def rank_candidates_by_driving_time(
         with urlopen(request, timeout=20) as response:
             data = json.load(response)
 
-    except (HTTPError, URLError, TimeoutError) as exc:
+    except (HTTPError, URLError, TimeoutError, OSError) as exc:
         raise RuntimeError("OSRM routing service unavailable") from exc
+    except ValueError as exc:
+        raise RuntimeError("Invalid OSRM route matrix response") from exc
 
-    if data.get("code") != "Ok":
-        raise RuntimeError("OSRM could not calculate the route matrix")
+    if not isinstance(data, dict) or data.get("code") != "Ok":
+        raise RuntimeError("Invalid OSRM route matrix response")
 
-    durations = data["durations"]
-    distances = data["distances"]
+    durations = data.get("durations")
+    distances = data.get("distances")
+    if (
+        not isinstance(durations, list)
+        or not isinstance(distances, list)
+        or len(durations) != len(candidates)
+        or len(distances) != len(candidates)
+    ):
+        raise RuntimeError("Invalid OSRM route matrix response")
 
     ranked = []
 
     for i, warehouse in enumerate(candidates):
-        duration = durations[i][0]
-        distance = distances[i][0]
+        duration_row = durations[i]
+        distance_row = distances[i]
+        if (
+            not isinstance(duration_row, list)
+            or not isinstance(distance_row, list)
+            or len(duration_row) != 1
+            or len(distance_row) != 1
+        ):
+            raise RuntimeError("Invalid OSRM route matrix response")
 
+        duration = duration_row[0]
+        distance = distance_row[0]
         reachable = duration is not None and distance is not None
+        if (duration is None) != (distance is None):
+            raise RuntimeError("Invalid OSRM route matrix response")
+        if reachable and not all(
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and isfinite(value)
+            and value >= 0
+            for value in (duration, distance)
+        ):
+            raise RuntimeError("Invalid OSRM route matrix response")
 
         ranked.append({
             **warehouse,
