@@ -18,6 +18,7 @@ import os
 import json
 from warehouse_discovery import router as warehouse_discovery_router
 from readiness_api import router as readiness_router
+from request_observability import configure_request_observability
 from recommendation_api import router as recommendation_router
 from routing import router as routing_router
 import uuid
@@ -49,6 +50,7 @@ app.include_router(recommendation_router)
 app.include_router(routing_router)
 app.include_router(readiness_router)
 configure_browser_cors(app)
+configure_request_observability(app)
 
 @app.get("/")
 def home():
