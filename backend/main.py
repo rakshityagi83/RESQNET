@@ -12,17 +12,14 @@ from session_authorization import (
     require_session_admin,
     require_session_operator,
 )
-from datetime import date, timedelta, datetime
-import requests
+from datetime import date, timedelta
+from gdacs_service import fetch_live_india, fetch_historical_india, GDACSUnavailable
 import os
 import json
 from warehouse_discovery import router as warehouse_discovery_router
 from recommendation_api import router as recommendation_router
 from routing import router as routing_router
-import urllib.request
 import uuid
-import threading
-import time
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Depends
 from browser_security import configure_browser_cors
@@ -61,97 +58,9 @@ def health():
     return {"status": "healthy"}
 
 
-_GDACS_CACHE = {
-    "incidents": None,
-    "fresh_until": 0.0,
-    "retry_after": 0.0
-}
-
-_GDACS_LOCK = threading.Lock()
-
-
 def fetch_gdacs():
-    with _GDACS_LOCK:
-        now = time.monotonic()
-
-        # Reuse only recently fetched live data.
-        if (
-            _GDACS_CACHE["incidents"] is not None
-            and now < _GDACS_CACHE["fresh_until"]
-        ):
-            return _GDACS_CACHE["incidents"]
-
-        # Avoid repeatedly contacting a failing service.
-        if now < _GDACS_CACHE["retry_after"]:
-            raise RuntimeError(
-                "GDACS live feed temporarily unavailable. Retry shortly."
-            )
-
-        url = (
-            "https://www.gdacs.org/gdacsapi/api/"
-            "events/geteventlist/EVENTS4APP"
-        )
-
-        request = urllib.request.Request(
-            url,
-            headers={"User-Agent": "RESQNET/2.0"}
-        )
-
-        try:
-            with urllib.request.urlopen(
-                request, timeout=12
-            ) as response:
-                data = json.loads(
-                    response.read().decode("utf-8")
-                )
-
-        except (OSError, ValueError) as error:
-            _GDACS_CACHE["retry_after"] = time.monotonic() + 60
-
-            raise RuntimeError(
-                "GDACS live feed temporarily unavailable."
-            ) from error
-
-        incidents = []
-
-        for feature in data.get("features", []):
-            p = feature.get("properties") or {}
-            geometry = feature.get("geometry") or {}
-            coordinates = geometry.get("coordinates") or []
-
-            country = str(
-                p.get("country") or ""
-            ).strip().lower()
-
-            if country not in {"india", "ind"}:
-                continue
-
-            if (
-                geometry.get("type") != "Point"
-                or len(coordinates) < 2
-            ):
-                continue
-
-            incidents.append({
-                "id": f"GDACS-{p.get('eventtype')}-{p.get('eventid')}",
-                "location": p.get("name") or p.get("country"),
-                "country": p.get("country"),
-                "type": p.get("eventtype", "Unknown"),
-                "severity": p.get("alertlevel", "Unknown"),
-                "people": p.get("population"),
-                "time": p.get("fromdate"),
-                "latitude": coordinates[1],
-                "longitude": coordinates[0],
-                "source": "GDACS",
-                "source_url": (p.get("url") or {}).get("report")
-            })
-
-        _GDACS_CACHE["incidents"] = incidents
-        _GDACS_CACHE["fresh_until"] = time.monotonic() + 120
-        _GDACS_CACHE["retry_after"] = 0.0
-
-        return incidents
-
+    """Keep the existing API used by allocation and analysis workflows."""
+    return fetch_live_india()
 
 
 @app.get("/incidents")
@@ -159,7 +68,10 @@ def get_incidents():
     try:
         return fetch_gdacs()
     except Exception as error:
-        raise HTTPException(status_code=502, detail=str(error))
+        raise HTTPException(
+            status_code=502,
+            detail="GDACS live feed temporarily unavailable",
+        ) from error
 
 
 @app.get("/india-incidents")
@@ -173,7 +85,10 @@ def india_incidents():
             "incidents": incidents
         }
     except Exception as error:
-        raise HTTPException(status_code=502, detail=str(error))
+        raise HTTPException(
+            status_code=502,
+            detail="GDACS live feed temporarily unavailable",
+        ) from error
 
 @app.get("/historical-incidents")
 def historical_incidents(
@@ -182,80 +97,13 @@ def historical_incidents(
     end_date = date.today()
     start_date = end_date - timedelta(days=days)
 
-    url = (
-        "https://www.gdacs.org/gdacsapi/api/"
-        "events/geteventlist/SEARCH"
-    )
-
     try:
-        response = requests.get(
-            url,
-            params={
-                "country": "India",
-                "fromdate": start_date.isoformat(),
-                "todate": end_date.isoformat()
-            },
-            headers={"User-Agent": "RESQNET/2.0"},
-            timeout=30
-        )
-        response.raise_for_status()
-        data = response.json()
-
-    except (requests.RequestException, ValueError):
+        incidents = fetch_historical_india(start_date, end_date)
+    except GDACSUnavailable as error:
         raise HTTPException(
             status_code=503,
-            detail="Historical GDACS feed unavailable"
-        )
-
-    incidents = []
-
-    for feature in data.get("features", []):
-        p = feature.get("properties") or {}
-        geometry = feature.get("geometry") or {}
-        coords = geometry.get("coordinates") or []
-
-        if geometry.get("type") != "Point" or len(coords) < 2:
-            continue
-
-        country = str(p.get("country") or "").lower()
-        if "india" not in country:
-            continue
-
-        # Include only events that started within the requested period.
-        raw_date = p.get("fromdate")
-
-        try:
-            event_date = datetime.fromisoformat(
-                str(raw_date).replace("Z", "+00:00")
-            ).date()
-        except (ValueError, TypeError):
-            continue
-
-        if not (start_date <= event_date <= end_date):
-            continue
-
-
-        report = p.get("url") or {}
-        report_url = (
-            report.get("report")
-            if isinstance(report, dict)
-            else None
-        )
-
-        incidents.append({
-            "id": f"GDACS-{p.get('eventtype')}-{p.get('eventid')}",
-            "location": p.get("name") or "India",
-            "country": p.get("country"),
-            "type": p.get("eventtype"),
-            "severity": p.get("alertlevel", "Unknown"),
-            "people": p.get("population"),
-            "time": p.get("fromdate"),
-            "latitude": coords[1],
-            "longitude": coords[0],
-            "source": "GDACS",
-            "source_url": report_url,
-            "historical": True
-        })
+            detail="Historical GDACS feed unavailable",
+        ) from error
 
     return {
         "source": "GDACS",
@@ -286,7 +134,10 @@ def priority_incidents():
             "incidents": priority
         }
     except Exception as error:
-        raise HTTPException(status_code=502, detail=str(error))
+        raise HTTPException(
+            status_code=502,
+            detail="GDACS live feed temporarily unavailable",
+        ) from error
 
 
 class WarehouseInput(BaseModel):

@@ -1,0 +1,203 @@
+"""GDACS reliability tests. No network calls and no database writes."""
+
+from datetime import date
+import json
+import urllib.error
+
+import pytest
+
+import gdacs_service as gdacs
+
+
+@pytest.fixture(autouse=True)
+def empty_cache(monkeypatch):
+    monkeypatch.setattr(gdacs, "_CACHE", {
+        "incidents": None, "fresh_until": 0.0, "retry_after": 0.0,
+    })
+
+
+def feature(*, country="India", event_id=42, coords=(77.2, 28.6),
+            started="2026-11-20T00:00:00Z", report=None):
+    return {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": coords},
+        "properties": {
+            "country": country,
+            "eventtype": "WF",
+            "eventid": event_id,
+            "alertlevel": "Green",
+            "name": "Test wildfire",
+            "fromdate": started,
+            "url": report if report is not None else {"report": "https://example.org/report"},
+        },
+    }
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self, size=None):
+        return self.raw[:size] if size is not None else self.raw
+
+
+def mock_live(monkeypatch, payload):
+    calls = []
+
+    def open_fake(request, timeout):
+        assert request.full_url == gdacs.LIVE_URL
+        assert timeout == 12
+        calls.append(request)
+        return FakeResponse(payload)
+
+    monkeypatch.setattr(gdacs.urllib.request, "urlopen", open_fake)
+    return calls
+
+
+def test_genuine_empty_feature_list_means_zero_incidents(monkeypatch):
+    mock_live(monkeypatch, {"features": []})
+    assert gdacs.fetch_live_india() == []
+
+
+def test_non_india_events_can_mean_zero_india_incidents(monkeypatch):
+    mock_live(monkeypatch, {"features": [feature(country="Nepal")]})
+    assert gdacs.fetch_live_india() == []
+
+
+def test_live_filter_and_valid_coordinates(monkeypatch):
+    mock_live(monkeypatch, {"features": [feature(), feature(country="Nepal")]})
+    events = gdacs.fetch_live_india()
+    assert len(events) == 1
+    assert events[0]["id"] == "GDACS-WF-42"
+    assert (events[0]["latitude"], events[0]["longitude"]) == (28.6, 77.2)
+
+
+@pytest.mark.parametrize("payload", [
+    {}, [], {"features": None}, {"features": "not a list"},
+    {"features": [None]}, {"features": [{"properties": []}]},
+])
+def test_broken_feed_is_not_reported_as_zero(monkeypatch, payload):
+    mock_live(monkeypatch, payload)
+    with pytest.raises(gdacs.GDACSUnavailable, match="temporarily unavailable"):
+        gdacs.fetch_live_india()
+    assert gdacs._CACHE["incidents"] is None
+    assert gdacs._CACHE["retry_after"] > 0
+
+
+@pytest.mark.parametrize("coords", [
+    None, [], ["77", 28.6], [77, float("nan")],
+    [181, 28.6], [77, 91], [False, 25],
+])
+def test_malformed_india_coordinates_fail_closed(monkeypatch, coords):
+    mock_live(monkeypatch, {"features": [feature(coords=coords)]})
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+
+
+def test_missing_india_event_id_fails_closed(monkeypatch):
+    mock_live(monkeypatch, {"features": [feature(event_id=None)]})
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+
+
+def test_malformed_optional_report_does_not_crash(monkeypatch):
+    mock_live(monkeypatch, {"features": [feature(report="unexpected")]})
+    assert gdacs.fetch_live_india()[0]["source_url"] is None
+
+
+def test_cache_reuses_success_and_rejects_stale_data_on_failure(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(gdacs.time, "monotonic", lambda: now[0])
+    calls = mock_live(monkeypatch, {"features": [feature()]})
+    assert len(gdacs.fetch_live_india()) == 1
+    assert len(gdacs.fetch_live_india()) == 1
+    assert len(calls) == 1
+
+    now[0] += 121
+
+    def outage(*_, **__):
+        raise urllib.error.URLError("provider offline")
+
+    monkeypatch.setattr(gdacs.urllib.request, "urlopen", outage)
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+    with pytest.raises(gdacs.GDACSUnavailable, match="Retry shortly"):
+        gdacs.fetch_live_india()
+
+
+def test_recovers_after_retry_window(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(gdacs.time, "monotonic", lambda: now[0])
+
+    def outage(*_, **__):
+        raise urllib.error.URLError("temporary")
+
+    monkeypatch.setattr(gdacs.urllib.request, "urlopen", outage)
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+    now[0] += 61
+    mock_live(monkeypatch, {"features": [feature()]})
+    assert len(gdacs.fetch_live_india()) == 1
+
+
+def test_invalid_json_not_cached(monkeypatch):
+    mock_live(monkeypatch, b"{broken json")
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+    assert gdacs._CACHE["incidents"] is None
+
+
+def test_excessively_large_live_feed_is_rejected(monkeypatch):
+    mock_live(monkeypatch, b" " * (gdacs.MAX_LIVE_BYTES + 1))
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+
+
+class FakeHistoryResponse:
+    def __init__(self, payload, error=None):
+        self.payload, self.error = payload, error
+
+    def raise_for_status(self):
+        if self.error:
+            raise self.error
+
+    def json(self):
+        return self.payload
+
+
+def mock_history(monkeypatch, payload):
+    def get_fake(url, *, params, headers, timeout):
+        assert url == gdacs.HISTORY_URL
+        assert params["country"] == "India"
+        assert timeout == 30
+        return FakeHistoryResponse(payload)
+
+    monkeypatch.setattr(gdacs.requests, "get", get_fake)
+
+
+def test_historical_feed_filters_by_date(monkeypatch):
+    mock_history(monkeypatch, {"features": [
+        feature(event_id=1, started="2026-11-20T00:00:00Z"),
+        feature(event_id=2, started="2026-09-15T00:00:00Z"),
+    ]})
+    events = gdacs.fetch_historical_india(date(2026, 11, 1), date(2026, 11, 29))
+    assert [x["id"] for x in events] == ["GDACS-WF-1"]
+    assert events[0]["historical"] is True
+
+
+def test_historical_bad_payload_fails_instead_of_zero(monkeypatch):
+    mock_history(monkeypatch, {"no_features": []})
+    with pytest.raises(gdacs.GDACSUnavailable, match="Historical GDACS"):
+        gdacs.fetch_historical_india(date(2026, 11, 1), date(2026, 11, 29))
+
+
+def test_historical_invalid_india_date_fails_closed(monkeypatch):
+    mock_history(monkeypatch, {"features": [feature(started="no date")]})
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_historical_india(date(2026, 11, 1), date(2026, 11, 29))
