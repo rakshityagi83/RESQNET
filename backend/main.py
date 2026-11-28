@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from session_authorization import (
     SessionPrincipal,
     require_session_admin,
+    require_session_operator,
 )
 from datetime import date, timedelta, datetime
 import requests
@@ -719,8 +720,12 @@ def approve_allocation(
         "deducted_stock": allocation,
         "message": "Inventory updated after human approval"
     }
-@app.get("/analyze-incident/{incident_id}")
-def analyze_incident(incident_id: str):
+@app.get(
+    "/analyze-incident/{incident_id}",
+    dependencies=[Depends(require_session_operator)],
+)
+def analyze_incident(incident_id: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
     if not GEMINI_API_KEY:
         raise HTTPException(
             status_code=500,
@@ -803,7 +808,10 @@ All recommendations require human verification.
     except HTTPException:
         raise
     except Exception as error:
-        raise HTTPException(status_code=502, detail=str(error))
+        raise HTTPException(
+            status_code=502,
+            detail="AI analysis service temporarily unavailable",
+        ) from error
 
 
 @app.get("/allocations/pending")

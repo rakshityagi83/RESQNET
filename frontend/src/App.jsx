@@ -473,11 +473,17 @@ useEffect(() => {
   }
 
   const analyzeIncident = async (incidentId) => {
+    if (!isAuthenticated || !isOperator) {
+      setMessage('Personnel sign-in required for AI analysis.')
+      return
+    }
+
     setAnalyzingId(incidentId)
 
     try {
       const response = await fetch(
-        `${API}/analyze-incident/${encodeURIComponent(incidentId)}`
+        `${API}/analyze-incident/${encodeURIComponent(incidentId)}`,
+        { credentials: 'include', cache: 'no-store' }
       )
       const data = await response.json()
 
