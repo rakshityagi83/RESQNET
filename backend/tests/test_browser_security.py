@@ -153,6 +153,9 @@ def test_cors_and_origin_validation_agree(
         ] == "true"
 
         assert actual.status_code == 200
+        assert "retry-after" in actual.headers[
+            "access-control-expose-headers"
+        ].lower()
 
         assert actual.headers[
             "access-control-allow-origin"

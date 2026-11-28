@@ -487,6 +487,18 @@ useEffect(() => {
       )
       const data = await response.json()
 
+      if (response.status === 429) {
+        const delay = Number(response.headers.get('Retry-After'))
+        const minutes = Number.isFinite(delay) && delay > 0
+          ? Math.ceil(delay / 60)
+          : null
+        throw new Error(
+          minutes
+            ? `AI analysis limit reached. Try again in about ${minutes} minute(s).`
+            : 'AI analysis limit reached. Try again later.'
+        )
+      }
+
       if (!response.ok) throw new Error(data.detail || 'AI analysis failed')
 
       setAiAnalyses(previous => ({

@@ -176,3 +176,17 @@ class LoginRateLimit(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+
+
+class AiAnalysisQuota(Base):
+    """Per-account, fixed-window quota for paid AI analysis requests."""
+
+    __tablename__ = "ai_analysis_quotas"
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    request_count = Column(Integer, nullable=False)
+    window_started_at = Column(DateTime(timezone=True), nullable=False)

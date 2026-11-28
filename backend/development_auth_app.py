@@ -18,7 +18,7 @@ from login_rate_limiter import get_rate_limit_key
 
 
 EXPECTED_DATABASE = "resqnet_db"
-EXPECTED_REVISION = "8f27c4b19d62"
+EXPECTED_REVISION = "b7a1c9e2064d"
 ALLOWED_FRONTENDS = {"http://localhost:5173", "http://localhost:5174"}
 
 
@@ -85,6 +85,7 @@ def verify_development_database(db):
         "users",
         "user_sessions",
         "login_rate_limits",
+        "ai_analysis_quotas",
         "warehouses",
         "inventory",
         "allocations",

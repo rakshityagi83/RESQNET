@@ -84,7 +84,7 @@ def postgres_session(monkeypatch):
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one()
 
-            if revision != "8f27c4b19d62":
+            if revision != "b7a1c9e2064d":
                 pytest.fail("Unexpected test schema revision")
 
             for table in ("users", "user_sessions"):

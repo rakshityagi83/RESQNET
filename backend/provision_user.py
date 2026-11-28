@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 
 EXPECTED_DATABASE = "resqnet_test_concurrency"
-EXPECTED_REVISION = "8f27c4b19d62"
+EXPECTED_REVISION = "b7a1c9e2064d"
 
 
 def validate_database_url(raw_url):
@@ -53,7 +53,7 @@ def verify_database(db):
     if revision != EXPECTED_REVISION:
         raise ValueError("Unexpected schema revision")
 
-    for table in ("public.users", "public.user_sessions"):
+    for table in ("public.users", "public.user_sessions", "public.ai_analysis_quotas"):
         exists = db.execute(
             text("SELECT to_regclass(:table)"),
             {"table": table},

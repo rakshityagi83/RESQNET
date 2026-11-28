@@ -31,6 +31,7 @@ from google import genai
 from sqlalchemy.orm import Session
 from database import SessionLocal
 from models import Warehouse, Inventory, Allocation
+from ai_quota_service import charge_ai_quota
 from session_authorization import (
     require_admin_write,
     require_operator_write,
@@ -722,7 +723,7 @@ def approve_allocation(
     }
 @app.get(
     "/analyze-incident/{incident_id}",
-    dependencies=[Depends(require_session_operator)],
+    dependencies=[Depends(charge_ai_quota)],
 )
 def analyze_incident(incident_id: str, response: Response):
     response.headers["Cache-Control"] = "no-store"
