@@ -1,0 +1,10 @@
+# Deny by default. Include only app source, pinned dependencies,
+# Alembic migrations, and bundled non-secret warehouse geodata.
+**
+!requirements.txt
+!alembic.ini
+!*.py
+!migrations/
+!migrations/**
+!data/
+!data/*.geojson
