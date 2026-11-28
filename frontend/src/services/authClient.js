@@ -1,5 +1,5 @@
 import { validAuditFields } from '../utils/allocationAudit.js'
-const LOCAL_API = 'http://localhost:8000'
+import { apiConfig } from './apiConfig.js'
 
 export class AuthApiError extends Error {
   constructor(status, message) {
@@ -56,11 +56,11 @@ function validateSession(data) {
 }
 
 export function createAuthClient({
-  baseUrl = LOCAL_API,
+  baseUrl = apiConfig.baseUrl,
   fetchImpl = globalThis.fetch
 } = {}) {
-  // Local-only until production deployment is configured.
-  if (baseUrl !== LOCAL_API) {
+  // A caller cannot redirect credentialed requests to another server.
+  if (baseUrl !== apiConfig.baseUrl) {
     throw new Error('Unsafe authentication API destination.')
   }
 

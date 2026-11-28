@@ -5,6 +5,7 @@ import AuthControls from './auth/AuthControls.jsx'
 import PendingAllocationQueue from './components/PendingAllocationQueue.jsx'
 import { useAuth } from './auth/AuthContext.jsx'
 import { authClient, AuthApiError } from './services/authClient.js'
+import { apiConfig } from './services/apiConfig.js'
 import { submitWarehouseRegistration } from './utils/warehouseRegistration.js'
 import { submitInventoryUpdate } from './utils/inventoryUpdate.js'
 import {
@@ -17,14 +18,7 @@ import {
   Radio, Shield, Users, Warehouse, RefreshCw, Truck
 } from 'lucide-react'
 
-const localAuthEnabled =
-  import.meta.env.DEV &&
-  window.location.hostname === 'localhost' &&
-  ['5173', '5174'].includes(window.location.port)
-
-const API = localAuthEnabled
-  ? 'http://localhost:8000'
-  : import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+const API = apiConfig.baseUrl
 
 const inputClass =
   'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-500'
