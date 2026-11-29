@@ -33,15 +33,18 @@ def quota_account():
     user_id = None
     try:
         with engine.connect() as conn:
+            # The client connects through 127.0.0.1, but a Docker-hosted
+            # PostgreSQL server can report a bridge-network interface address.
+            # Validate the configured URL above and the actual database identity.
             identity = conn.execute(text(
-                "SELECT current_database(), inet_server_port(), host(inet_server_addr())"
+                "SELECT current_database(), inet_server_port()"
             )).one()
             revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
             table_exists = conn.execute(text(
                 "SELECT to_regclass('public.ai_analysis_quotas')"
             )).scalar_one()
             if (
-                tuple(identity) != ("resqnet_test_concurrency", 5432, "127.0.0.1")
+                tuple(identity) != ("resqnet_test_concurrency", 5432)
                 or revision != "b7a1c9e2064d"
                 or table_exists is None
             ):
