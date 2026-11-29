@@ -1,0 +1,55 @@
+name: RESQNET Backend Image Verification
+
+# Build-only validation: never deploy, publish, or use runtime secrets here.
+on:
+  push:
+    branches:
+      - resqnet-v2-dev
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-image.yml"
+  pull_request:
+    branches:
+      - main
+      - resqnet-v2-dev
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image-verification:
+    name: Build and inspect backend image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Build backend image (no runtime secrets)
+        run: docker build --pull --file backend/Dockerfile --tag resqnet-backend:ci backend
+
+      - name: Verify image startup metadata and non-root user
+        run: |
+          set -eu
+          user="$(docker image inspect resqnet-backend:ci --format '{{.Config.User}}')"
+          test "$user" = '10001:10001'
+          command="$(docker image inspect resqnet-backend:ci --format '{{json .Config.Cmd}}')"
+          case "$command" in
+            *'production_auth_app:create_app'*'--factory'*'--no-access-log'*) ;;
+            *) echo 'Unexpected application startup command'; exit 1 ;;
+          esac
+
+      - name: Verify runtime imports without network access
+        run: |
+          docker run --rm --network none --entrypoint python resqnet-backend:ci \
+            -c "import production_auth_app; print('Production module import: PASS')"
+
+      - name: Verify image excludes local development artifacts
+        run: |
+          docker run --rm --network none --entrypoint python resqnet-backend:ci \
+            -c 'from pathlib import Path; p = Path("/app"); excluded = [".env", ".git", "venv", ".venv", "tests", "tests_postgres", "resqnet.db"]; assert all(not (p / name).exists() for name in excluded), "Unexpected development artifact in image"; print("Image context exclusions: PASS")'
