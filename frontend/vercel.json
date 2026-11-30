@@ -1,0 +1,107 @@
+{
+  "rewrites": [
+    {
+      "source": "/auth/:path*",
+      "destination": "https://resqnet-staging-api.onrender.com/auth/:path*"
+    },
+    {
+      "source": "/warehouses",
+      "destination": "https://resqnet-staging-api.onrender.com/warehouses"
+    },
+    {
+      "source": "/warehouses/:path*",
+      "destination": "https://resqnet-staging-api.onrender.com/warehouses/:path*"
+    },
+    {
+      "source": "/allocations/:path*",
+      "destination": "https://resqnet-staging-api.onrender.com/allocations/:path*"
+    },
+    {
+      "source": "/allocation/:path*",
+      "destination": "https://resqnet-staging-api.onrender.com/allocation/:path*"
+    },
+    {
+      "source": "/recommendations/:path*",
+      "destination": "https://resqnet-staging-api.onrender.com/recommendations/:path*"
+    },
+    {
+      "source": "/routing/:path*",
+      "destination": "https://resqnet-staging-api.onrender.com/routing/:path*"
+    },
+    {
+      "source": "/analyze-incident/:path*",
+      "destination": "https://resqnet-staging-api.onrender.com/analyze-incident/:path*"
+    },
+    {
+      "source": "/india-incidents",
+      "destination": "https://resqnet-staging-api.onrender.com/india-incidents"
+    },
+    {
+      "source": "/historical-incidents",
+      "destination": "https://resqnet-staging-api.onrender.com/historical-incidents"
+    },
+    {
+      "source": "/priority-incidents",
+      "destination": "https://resqnet-staging-api.onrender.com/priority-incidents"
+    },
+    {
+      "source": "/incidents",
+      "destination": "https://resqnet-staging-api.onrender.com/incidents"
+    },
+    {
+      "source": "/health",
+      "destination": "https://resqnet-staging-api.onrender.com/health"
+    },
+    {
+      "source": "/ready",
+      "destination": "https://resqnet-staging-api.onrender.com/ready"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/auth/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, max-age=0"
+        }
+      ]
+    },
+    {
+      "source": "/allocations/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, max-age=0"
+        }
+      ]
+    },
+    {
+      "source": "/allocation/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, max-age=0"
+        }
+      ]
+    },
+    {
+      "source": "/warehouses",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, max-age=0"
+        }
+      ]
+    },
+    {
+      "source": "/warehouses/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, max-age=0"
+        }
+      ]
+    }
+  ]
+}
