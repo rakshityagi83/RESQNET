@@ -4,7 +4,6 @@ Not mounted in main.py until security testing is complete.
 """
 
 import os
-import ipaddress
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
@@ -37,26 +36,12 @@ from rate_limit_service import (
     login_block_remaining_seconds,
     record_failed_login,
 )
+from signed_login_proxy import get_login_client_ip as verified_login_client_ip
 
 
 def get_login_client_ip(request: Request) -> str:
-    """Return the client IP from trusted ASGI connection data."""
-
-    client = request.client
-
-    if client is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Client address unavailable",
-        )
-
-    try:
-        return str(ipaddress.ip_address(client.host))
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=503,
-            detail="Invalid client address",
-        )
+    """Use verified Vercel visitor IP when signed login forwarding is active."""
+    return verified_login_client_ip(request)
 
 
 class SafeAuthRoute(APIRoute):
