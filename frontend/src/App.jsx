@@ -1,5 +1,6 @@
 
 import { useState, useEffect, useRef } from 'react'
+import { isReadOnlyGdacsSnapshot } from './utils/gdacsSnapshotGuard.js'
 import DisasterMap from './components/DisasterMap'
 import AuthControls from './auth/AuthControls.jsx'
 import PendingAllocationQueue from './components/PendingAllocationQueue.jsx'
@@ -97,6 +98,8 @@ const [routeError, setRouteError] = useState('')
 
 const [recommendedWarehouses, setRecommendedWarehouses] = useState([])
 const [liveFeedError, setLiveFeedError] = useState('')
+const [lastVerifiedSnapshot, setLastVerifiedSnapshot] = useState(null)
+const [showLastVerifiedSnapshot, setShowLastVerifiedSnapshot] = useState(false)
 const registeredRequestIdRef = useRef(0)
 const osmRequestIdRef = useRef(0)
 const [registeredRecommendations, setRegisteredRecommendations] = useState([])
@@ -151,6 +154,8 @@ const [recommendationsError, setRecommendationsError] = useState('')
     setLoading(true)
     setMessage('')
     setLiveFeedError('')
+    setLastVerifiedSnapshot(null)
+    setShowLastVerifiedSnapshot(false)
 
     const [incidentResult, warehouseResult] = await Promise.allSettled([
       (async () => {
@@ -204,6 +209,23 @@ const [recommendationsError, setRecommendationsError] = useState('')
       setLiveFeedError(
         'Live GDACS feed unavailable. Current incident status cannot be confirmed.'
       )
+
+      // Snapshot records are informational only. Do not populate live map,
+      // priority counters, allocation choices, or dispatch workflows.
+      try {
+        const snapshotResponse = await fetch(
+          `${API}/india-incidents/snapshot`,
+          { cache: 'no-store' }
+        )
+        if (snapshotResponse.ok) {
+          const snapshot = await snapshotResponse.json()
+          if (isReadOnlyGdacsSnapshot(snapshot)) {
+            setLastVerifiedSnapshot(snapshot)
+          }
+        }
+      } catch {
+        // Process-local cache is often empty after backend restart.
+      }
     }
 
     if (warehouseResult.status === 'fulfilled') {
@@ -910,6 +932,44 @@ useEffect(() => {
               <strong>GDACS feed unavailable.</strong>{' '}
               Current incident counts cannot be verified. No live disaster data is shown.
               Use Refresh to retry; historical records are not active alerts.
+              {lastVerifiedSnapshot && (
+                <div className="mt-3 border-t border-amber-500/20 pt-3">
+                  <p>
+                    Last verified GDACS data:{' '}
+                    <time dateTime={lastVerifiedSnapshot.verified_at}>
+                      {new Date(lastVerifiedSnapshot.verified_at).toLocaleString()}
+                    </time>
+                    {' '}({Math.ceil(lastVerifiedSnapshot.age_seconds / 60)} minutes old).
+                    Read-only historical reference — NOT current alerts.
+                  </p>
+                  <button
+                    type="button"
+                    className="mt-2 rounded-lg border border-amber-500/40 px-3 py-2 text-xs font-semibold"
+                    aria-expanded={showLastVerifiedSnapshot}
+                    onClick={() => setShowLastVerifiedSnapshot(value => !value)}
+                  >
+                    {showLastVerifiedSnapshot ? 'Hide' : 'Show'} last verified records
+                  </button>
+                  {showLastVerifiedSnapshot && (
+                    <div className="mt-3 text-xs">
+                      <p>
+                        {lastVerifiedSnapshot.total_events} records at last verification.
+                        These cannot be used for dispatch or allocation.
+                      </p>
+                      <ul className="mt-2 list-disc space-y-1 pl-5">
+                        {lastVerifiedSnapshot.incidents.slice(0, 20).map(item => (
+                          <li key={item.id}>
+                            {item.location} — {item.type} ({item.severity || 'Unknown'})
+                          </li>
+                        ))}
+                      </ul>
+                      {lastVerifiedSnapshot.total_events > 20 && (
+                        <p className="mt-2">Showing first 20 records only.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
