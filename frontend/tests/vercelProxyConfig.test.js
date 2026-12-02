@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'))
 const apiOrigin = 'https://resqnet-staging-api.onrender.com'
 const routes = [
-  '/auth/:path*', '/warehouses', '/warehouses/:path*',
+  '/auth/login', '/auth/:path*', '/warehouses', '/warehouses/:path*',
   '/allocations/:path*', '/allocation/:path*',
   '/recommendations/:path*', '/routing/:path*',
   '/analyze-incident/:path*', '/india-incidents',
@@ -23,11 +23,31 @@ test('proxy has an exact allowlist of RESQNET API route patterns', () => {
   assert.deepEqual(config.rewrites.map(rule => rule.source), routes)
 })
 
-test('all rewrite destinations use the same expected HTTPS staging backend', () => {
+test('all non-login rewrites use the same expected HTTPS staging backend', () => {
   for (const rule of config.rewrites) {
+    if (rule.source === '/auth/login') {
+      assert.equal(rule.destination, '/api/auth-login')
+      continue
+    }
     assert.equal(rule.destination, apiOrigin + rule.source)
     assert.equal(new URL(rule.destination).origin, apiOrigin)
   }
+})
+
+test('signed login route is exact, first, and never bypassed by auth wildcard', () => {
+  assert.deepEqual(config.rewrites[0], {
+    source: '/auth/login',
+    destination: '/api/auth-login'
+  })
+  assert.deepEqual(config.rewrites[1], {
+    source: '/auth/:path*',
+    destination: apiOrigin + '/auth/:path*'
+  })
+  assert.deepEqual(
+    config.rewrites.filter(rule => rule.destination.startsWith('/api/'))
+      .map(rule => rule.source),
+    ['/auth/login']
+  )
 })
 
 test('proxy never rewrites the React root, assets, or arbitrary URLs', () => {

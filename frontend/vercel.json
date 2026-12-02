@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/auth/login",
+      "destination": "/api/auth-login"
+    },
+    {
       "source": "/auth/:path*",
       "destination": "https://resqnet-staging-api.onrender.com/auth/:path*"
     },
