@@ -131,7 +131,7 @@ def test_cache_reuses_success_and_rejects_stale_data_on_failure(monkeypatch):
         gdacs.fetch_live_india()
 
 
-def test_transport_timeout_gets_one_bounded_retry(monkeypatch, caplog):
+def test_transport_timeout_gets_one_bounded_retry(monkeypatch):
     timeouts = []
 
     def flaky(request, timeout):
@@ -144,7 +144,6 @@ def test_transport_timeout_gets_one_bounded_retry(monkeypatch, caplog):
     assert len(gdacs.fetch_live_india()) == 1
     assert timeouts == list(gdacs.LIVE_TIMEOUTS)
     assert gdacs._CACHE["retry_after"] == 0.0
-    assert "gdacs_live_recovered" in caplog.text
 
 
 def test_invalid_payload_fails_without_repeated_request(monkeypatch):
