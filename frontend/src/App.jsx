@@ -905,6 +905,14 @@ useEffect(() => {
             </div>
           )}
 
+          {liveFeedError && (
+            <div role="alert" className="mb-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-300">
+              <strong>GDACS feed unavailable.</strong>{' '}
+              Current incident counts cannot be verified. No live disaster data is shown.
+              Use Refresh to retry; historical records are not active alerts.
+            </div>
+          )}
+
           {activeTab === 'Overview' && (
             <>
               <section className="mb-7 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -939,7 +947,7 @@ useEffect(() => {
                       <p className="text-sm text-slate-400">{label}</p>
                       <Icon className="text-cyan-400" size={20} />
                     </div>
-                    <h3 className="text-2xl font-bold">{value}</h3>
+                    <h3 className="text-2xl font-bold">{liveFeedError && incidentMode === 'live' && label !== 'Registered Warehouses' ? '—' : value}</h3>
                     <p className="mt-2 text-xs text-slate-500">
 
 {label === 'Registered Warehouses'
@@ -1568,7 +1576,12 @@ incidents={
               <div className={cardClass}>
                 <h3 className="mb-3 font-semibold">RESQNET Coordination Status</h3>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <p className="text-xs text-emerald-400"><CheckCircle2 className="mr-1 inline" size={14}/> GDACS incident feed</p>
+                  <p className={`text-xs ${liveFeedError ? 'text-amber-400' : 'text-emerald-400'}`}>
+                    {liveFeedError
+                      ? <AlertTriangle className="mr-1 inline" size={14}/>
+                      : <CheckCircle2 className="mr-1 inline" size={14}/>}
+                    GDACS incident feed — {liveFeedError ? 'Unavailable' : 'Connected'}
+                  </p>
                   <p className="text-xs text-emerald-400"><CheckCircle2 className="mr-1 inline" size={14}/> Gemini analysis endpoint</p>
                   <p className="text-xs text-cyan-400"><Clock className="mr-1 inline" size={14}/> Human-approved allocation workflow</p>
                 </div>
@@ -1579,7 +1592,7 @@ incidents={
           {activeTab === 'Incidents' && (
             <section className={cardClass}>
               <h3 className="mb-4 font-semibold">India Priority Incident Feed</h3>
-              {incidents.length === 0 && <p className="text-sm text-slate-500">No priority incidents currently available.</p>}
+              {incidents.length === 0 && <p className="text-sm text-slate-500">{liveFeedError || 'No priority incidents currently available.'}</p>}
               <div className="space-y-3">
                 {incidents.map(item => (
                   <div key={item.id} className="rounded-xl border border-slate-800 p-4">

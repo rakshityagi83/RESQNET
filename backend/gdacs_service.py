@@ -6,9 +6,11 @@ must never be presented as an authoritative zero-incident result.
 
 from datetime import date, datetime
 import json
+import logging
 import math
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import requests
@@ -19,7 +21,10 @@ HISTORY_URL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH"
 HEADERS = {"User-Agent": "RESQNET/2.0"}
 CACHE_SECONDS = 120
 RETRY_SECONDS = 60
+# Two attempts with bounded per-socket timeouts. The first failure may be transient.
+LIVE_TIMEOUTS = (8, 6)
 MAX_LIVE_BYTES = 5_000_000
+LOGGER = logging.getLogger("resqnet.gdacs")
 
 _CACHE = {"incidents": None, "fresh_until": 0.0, "retry_after": 0.0}
 _LOCK = threading.Lock()
@@ -116,6 +121,35 @@ def parse_india_events(payload, *, historical=False, start_date=None, end_date=N
     return incidents
 
 
+def _retryable_transport_error(error):
+    """Do not repeat bad requests or invalid provider payloads."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code == 429 or 500 <= error.code <= 599
+    return isinstance(error, (urllib.error.URLError, OSError))
+
+
+def _failure_category(error):
+    """Bounded, structured diagnostics; never log raw provider payloads."""
+    if isinstance(error, urllib.error.HTTPError):
+        return "upstream_http"
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, urllib.error.URLError):
+        return "timeout" if isinstance(error.reason, TimeoutError) else "network"
+    if isinstance(error, OSError):
+        return "network"
+    return "invalid_payload"
+
+
+def _request_live_india(timeout):
+    request = urllib.request.Request(LIVE_URL, headers=HEADERS)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        raw = response.read(MAX_LIVE_BYTES + 1)
+    if len(raw) > MAX_LIVE_BYTES:
+        raise GDACSUnavailable("GDACS response exceeded size limit")
+    return parse_india_events(json.loads(raw.decode("utf-8")))
+
+
 def fetch_live_india():
     with _LOCK:
         now = time.monotonic()
@@ -124,17 +158,32 @@ def fetch_live_india():
         if now < _CACHE["retry_after"]:
             raise GDACSUnavailable("GDACS live feed temporarily unavailable. Retry shortly.")
 
-        try:
-            request = urllib.request.Request(LIVE_URL, headers=HEADERS)
-            with urllib.request.urlopen(request, timeout=12) as response:
-                raw = response.read(MAX_LIVE_BYTES + 1)
-            if len(raw) > MAX_LIVE_BYTES:
-                raise GDACSUnavailable("GDACS response exceeded size limit")
-            incidents = parse_india_events(json.loads(raw.decode("utf-8")))
-        except (OSError, ValueError, GDACSUnavailable) as error:
-            _CACHE["retry_after"] = time.monotonic() + RETRY_SECONDS
-            raise GDACSUnavailable("GDACS live feed temporarily unavailable.") from error
+        incidents = None
+        last_error = None
+        attempts = 0
 
+        for timeout in LIVE_TIMEOUTS:
+            attempts += 1
+            try:
+                incidents = _request_live_india(timeout)
+                break
+            except (OSError, ValueError, GDACSUnavailable) as error:
+                last_error = error
+                if attempts < len(LIVE_TIMEOUTS) and _retryable_transport_error(error):
+                    continue
+                break
+
+        if incidents is None:
+            _CACHE["retry_after"] = time.monotonic() + RETRY_SECONDS
+            LOGGER.warning(
+                "gdacs_live_unavailable category=%s attempts=%d retry_seconds=%d",
+                _failure_category(last_error), attempts, RETRY_SECONDS,
+            )
+            # Even previously cached incidents must not be presented as live.
+            raise GDACSUnavailable("GDACS live feed temporarily unavailable.") from last_error
+
+        if attempts > 1:
+            LOGGER.info("gdacs_live_recovered attempts=%d", attempts)
         _CACHE["incidents"] = tuple(incidents)
         _CACHE["fresh_until"] = time.monotonic() + CACHE_SECONDS
         _CACHE["retry_after"] = 0.0

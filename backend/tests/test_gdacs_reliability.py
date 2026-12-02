@@ -52,7 +52,7 @@ def mock_live(monkeypatch, payload):
 
     def open_fake(request, timeout):
         assert request.full_url == gdacs.LIVE_URL
-        assert timeout == 12
+        assert timeout == gdacs.LIVE_TIMEOUTS[0]
         calls.append(request)
         return FakeResponse(payload)
 
@@ -129,6 +129,57 @@ def test_cache_reuses_success_and_rejects_stale_data_on_failure(monkeypatch):
         gdacs.fetch_live_india()
     with pytest.raises(gdacs.GDACSUnavailable, match="Retry shortly"):
         gdacs.fetch_live_india()
+
+
+def test_transport_timeout_gets_one_bounded_retry(monkeypatch, caplog):
+    timeouts = []
+
+    def flaky(request, timeout):
+        timeouts.append(timeout)
+        if len(timeouts) == 1:
+            raise TimeoutError("simulated upstream timeout")
+        return FakeResponse({"features": [feature()]})
+
+    monkeypatch.setattr(gdacs.urllib.request, "urlopen", flaky)
+    assert len(gdacs.fetch_live_india()) == 1
+    assert timeouts == list(gdacs.LIVE_TIMEOUTS)
+    assert gdacs._CACHE["retry_after"] == 0.0
+    assert "gdacs_live_recovered" in caplog.text
+
+
+def test_invalid_payload_fails_without_repeated_request(monkeypatch):
+    calls = mock_live(monkeypatch, {"features": "invalid"})
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+    assert len(calls) == 1
+
+
+def test_permanent_http_404_is_not_retried(monkeypatch):
+    timeouts = []
+
+    def reject(request, timeout):
+        timeouts.append(timeout)
+        raise urllib.error.HTTPError(gdacs.LIVE_URL, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(gdacs.urllib.request, "urlopen", reject)
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+    assert timeouts == [gdacs.LIVE_TIMEOUTS[0]]
+
+
+def test_both_timeouts_fail_closed_and_log_category(monkeypatch, caplog):
+    timeouts = []
+
+    def fail(request, timeout):
+        timeouts.append(timeout)
+        raise TimeoutError("simulated slow feed")
+
+    monkeypatch.setattr(gdacs.urllib.request, "urlopen", fail)
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+    assert timeouts == list(gdacs.LIVE_TIMEOUTS)
+    assert gdacs._CACHE["incidents"] is None
+    assert "category=timeout attempts=2" in caplog.text
 
 
 def test_recovers_after_retry_window(monkeypatch):
