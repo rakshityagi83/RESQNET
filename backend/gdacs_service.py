@@ -4,7 +4,7 @@ Only a successfully decoded and validated feed is cached.  A provider outage
 must never be presented as an authoritative zero-incident result.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import json
 import logging
 import math
@@ -24,9 +24,16 @@ RETRY_SECONDS = 60
 # Two attempts with bounded per-socket timeouts. The first failure may be transient.
 LIVE_TIMEOUTS = (8, 6)
 MAX_LIVE_BYTES = 5_000_000
+MAX_SNAPSHOT_AGE_SECONDS = 24 * 60 * 60
 LOGGER = logging.getLogger("resqnet.gdacs")
 
-_CACHE = {"incidents": None, "fresh_until": 0.0, "retry_after": 0.0}
+_CACHE = {
+    "incidents": None,
+    "fresh_until": 0.0,
+    "retry_after": 0.0,
+    "last_verified_at": None,
+    "last_success_monotonic": None,
+}
 _LOCK = threading.Lock()
 
 
@@ -184,10 +191,40 @@ def fetch_live_india():
 
         if attempts > 1:
             LOGGER.info("gdacs_live_recovered attempts=%d", attempts)
+        verified_monotonic = time.monotonic()
+        verified_at = datetime.now(timezone.utc)
         _CACHE["incidents"] = tuple(incidents)
-        _CACHE["fresh_until"] = time.monotonic() + CACHE_SECONDS
+        _CACHE["last_verified_at"] = verified_at.isoformat().replace("+00:00", "Z")
+        _CACHE["last_success_monotonic"] = verified_monotonic
+        _CACHE["fresh_until"] = verified_monotonic + CACHE_SECONDS
         _CACHE["retry_after"] = 0.0
         return list(incidents)
+
+
+def get_last_known_good_india():
+    """Past verified events only. Process-local, read-only, and never live."""
+    with _LOCK:
+        incidents = _CACHE.get("incidents")
+        verified_at = _CACHE.get("last_verified_at")
+        verified_clock = _CACHE.get("last_success_monotonic")
+        if incidents is None or verified_at is None or verified_clock is None:
+            raise GDACSUnavailable("No recent verified GDACS snapshot available")
+
+        age = time.monotonic() - verified_clock
+        if not 0 <= age <= MAX_SNAPSHOT_AGE_SECONDS:
+            raise GDACSUnavailable("No recent verified GDACS snapshot available")
+
+        return {
+            "source": "GDACS",
+            "mode": "last_known_good",
+            "current": False,
+            "country": "India",
+            "verified_at": verified_at,
+            "age_seconds": int(age),
+            "max_age_seconds": MAX_SNAPSHOT_AGE_SECONDS,
+            "total_events": len(incidents),
+            "incidents": [dict(item) for item in incidents],
+        }
 
 
 def fetch_historical_india(start_date: date, end_date: date):

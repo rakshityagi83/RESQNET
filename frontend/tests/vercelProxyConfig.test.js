@@ -8,8 +8,8 @@ const routes = [
   '/auth/login', '/auth/:path*', '/warehouses', '/warehouses/:path*',
   '/allocations/:path*', '/allocation/:path*',
   '/recommendations/:path*', '/routing/:path*',
-  '/analyze-incident/:path*', '/india-incidents',
-  '/historical-incidents', '/priority-incidents', '/incidents',
+  '/analyze-incident/:path*', '/india-incidents/snapshot',
+  '/india-incidents', '/historical-incidents', '/priority-incidents', '/incidents',
   '/health', '/ready'
 ]
 
@@ -60,7 +60,7 @@ test('proxy never rewrites the React root, assets, or arbitrary URLs', () => {
 test('auth, inventory, allocation and queue paths have no-store policy', () => {
   const protectedPaths = [
     '/auth/:path*', '/allocations/:path*', '/allocation/:path*',
-    '/warehouses', '/warehouses/:path*'
+    '/warehouses', '/warehouses/:path*', '/india-incidents/snapshot'
   ]
   for (const source of protectedPaths) {
     const headerRule = config.headers.find(rule => rule.source === source)
@@ -89,4 +89,13 @@ test('static JSON does not embed credentials or permissive proxy headers', () =>
   for (const token of ['password', 'apikey', 'secret', 'authorization', 'Access-Control-Allow-Origin']) {
     assert.ok(!serialized.toLowerCase().includes(token.toLowerCase()))
   }
+})
+
+test('verified GDACS reference route is separate and not cached publicly', () => {
+  const snapshotIndex = config.rewrites.findIndex(rule => rule.source === '/india-incidents/snapshot')
+  const liveIndex = config.rewrites.findIndex(rule => rule.source === '/india-incidents')
+  assert.ok(snapshotIndex >= 0 && snapshotIndex < liveIndex)
+  assert.equal(config.rewrites[snapshotIndex].destination, apiOrigin + '/india-incidents/snapshot')
+  assert.ok(config.headers.some(rule => rule.source === '/india-incidents/snapshot' &&
+    rule.headers.some(header => header.key === 'Cache-Control' && header.value.includes('no-store'))))
 })

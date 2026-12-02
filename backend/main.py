@@ -13,7 +13,7 @@ from session_authorization import (
     require_session_operator,
 )
 from datetime import date, timedelta
-from gdacs_service import fetch_live_india, fetch_historical_india, GDACSUnavailable
+from gdacs_service import fetch_live_india, fetch_historical_india, get_last_known_good_india, GDACSUnavailable
 import os
 import json
 from warehouse_discovery import router as warehouse_discovery_router
@@ -93,6 +93,18 @@ def india_incidents():
             status_code=502,
             detail="GDACS live feed temporarily unavailable",
         ) from error
+
+@app.get("/india-incidents/snapshot")
+def india_incidents_snapshot():
+    """Reference-only cached GDACS events; never operational live alerts."""
+    try:
+        return get_last_known_good_india()
+    except GDACSUnavailable as error:
+        raise HTTPException(
+            status_code=503,
+            detail="No recent verified GDACS snapshot available",
+        ) from error
+
 
 @app.get("/historical-incidents")
 def historical_incidents(

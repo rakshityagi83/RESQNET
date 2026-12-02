@@ -13,6 +13,7 @@ import gdacs_service as gdacs
 def empty_cache(monkeypatch):
     monkeypatch.setattr(gdacs, "_CACHE", {
         "incidents": None, "fresh_until": 0.0, "retry_after": 0.0,
+        "last_verified_at": None, "last_success_monotonic": None,
     })
 
 
@@ -251,3 +252,62 @@ def test_historical_invalid_india_date_fails_closed(monkeypatch):
     mock_history(monkeypatch, {"features": [feature(started="no date")]})
     with pytest.raises(gdacs.GDACSUnavailable):
         gdacs.fetch_historical_india(date(2026, 11, 1), date(2026, 11, 29))
+
+def test_snapshot_missing_success_is_unavailable():
+    with pytest.raises(gdacs.GDACSUnavailable, match="No recent verified"):
+        gdacs.get_last_known_good_india()
+
+
+def test_snapshot_preserves_past_verified_timestamp_and_is_read_only(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(gdacs.time, "monotonic", lambda: now[0])
+    mock_live(monkeypatch, {"features": [feature()]})
+    gdacs.fetch_live_india()
+    now[0] += 200
+
+    def timeout(*args, **kwargs):
+        raise TimeoutError("simulated outage")
+
+    monkeypatch.setattr(gdacs.urllib.request, "urlopen", timeout)
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+
+    snapshot = gdacs.get_last_known_good_india()
+    assert snapshot["mode"] == "last_known_good"
+    assert snapshot["source"] == "GDACS"
+    assert snapshot["current"] is False
+    assert snapshot["verified_at"].endswith("Z")
+    assert snapshot["age_seconds"] == 200
+    assert snapshot["max_age_seconds"] == 24 * 60 * 60
+    assert snapshot["incidents"][0]["id"] == "GDACS-WF-42"
+    snapshot["incidents"][0]["location"] = "edited reference"
+    assert gdacs.get_last_known_good_india()["incidents"][0]["location"] == "Test wildfire"
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+
+
+def test_snapshot_expired_after_24h(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(gdacs.time, "monotonic", lambda: now[0])
+    mock_live(monkeypatch, {"features": [feature()]})
+    gdacs.fetch_live_india()
+    now[0] += gdacs.MAX_SNAPSHOT_AGE_SECONDS + 1
+    with pytest.raises(gdacs.GDACSUnavailable, match="No recent verified"):
+        gdacs.get_last_known_good_india()
+
+
+def test_verified_empty_snapshot_is_not_live(monkeypatch):
+    mock_live(monkeypatch, {"features": []})
+    gdacs.fetch_live_india()
+    snapshot = gdacs.get_last_known_good_india()
+    assert snapshot["incidents"] == []
+    assert snapshot["total_events"] == 0
+    assert snapshot["current"] is False
+
+
+def test_snapshot_endpoint_never_fetches_upstream(monkeypatch):
+    def unexpected_fetch(*args, **kwargs):
+        raise AssertionError("Snapshot must never call network")
+    monkeypatch.setattr(gdacs.urllib.request, "urlopen", unexpected_fetch)
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.get_last_known_good_india()
