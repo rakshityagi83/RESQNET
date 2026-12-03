@@ -55,9 +55,16 @@ class FakeConnection:
         elif "SHOW transaction_isolation" in sql:
             result.scalar_one.return_value = self.isolation
         elif "to_regclass" in sql:
+            table_name = (params or {}).get("table_name")
+            snapshot_absent = (
+                table_name == "public." + staging.SNAPSHOT_TABLE
+                and self.revision == staging.PRE_SNAPSHOT_REVISION
+            )
             result.scalar_one.return_value = (
-                None if (params or {}).get("table_name") == "public." + str(self.missing_table)
-                else "exists"
+                None if (
+                    table_name == "public." + str(self.missing_table)
+                    or snapshot_absent
+                ) else "exists"
             )
         elif "count(*) FROM public.users" in sql:
             result.scalar_one.return_value = self.count
