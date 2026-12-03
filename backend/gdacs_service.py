@@ -37,6 +37,16 @@ _CACHE = {
 _LOCK = threading.Lock()
 
 
+def _persist_verified_snapshot(incidents, verified_at):
+    from gdacs_snapshot_store import persist_verified_snapshot
+    return persist_verified_snapshot(incidents, verified_at)
+
+
+def _load_persisted_snapshot():
+    from gdacs_snapshot_store import get_persisted_snapshot
+    return get_persisted_snapshot()
+
+
 class GDACSUnavailable(RuntimeError):
     """The provider response cannot safely establish current incident status."""
 
@@ -198,33 +208,58 @@ def fetch_live_india():
         _CACHE["last_success_monotonic"] = verified_monotonic
         _CACHE["fresh_until"] = verified_monotonic + CACHE_SECONDS
         _CACHE["retry_after"] = 0.0
+        try:
+            _persist_verified_snapshot(incidents, verified_at)
+        except Exception:
+            # Persistence failures must not turn verified live data into 502.
+            # Do not log SQL exception details (may include connection data).
+            LOGGER.warning("gdacs_snapshot_write_unavailable")
         return list(incidents)
 
 
 def get_last_known_good_india():
-    """Past verified events only. Process-local, read-only, and never live."""
+    """Reference-only, with a bounded durable fallback across backend restarts."""
     with _LOCK:
         incidents = _CACHE.get("incidents")
         verified_at = _CACHE.get("last_verified_at")
         verified_clock = _CACHE.get("last_success_monotonic")
-        if incidents is None or verified_at is None or verified_clock is None:
-            raise GDACSUnavailable("No recent verified GDACS snapshot available")
+        age = (
+            time.monotonic() - verified_clock
+            if verified_clock is not None else None
+        )
+        memory = None
+        if (
+            incidents is not None and verified_at
+            and age is not None and 0 <= age <= MAX_SNAPSHOT_AGE_SECONDS
+        ):
+            memory = {
+                "source": "GDACS",
+                "mode": "last_known_good",
+                "current": False,
+                "country": "India",
+                "verified_at": verified_at,
+                "age_seconds": int(age),
+                "max_age_seconds": MAX_SNAPSHOT_AGE_SECONDS,
+                "total_events": len(incidents),
+                "incidents": [dict(item) for item in incidents],
+            }
 
-        age = time.monotonic() - verified_clock
-        if not 0 <= age <= MAX_SNAPSHOT_AGE_SECONDS:
-            raise GDACSUnavailable("No recent verified GDACS snapshot available")
+    try:
+        stored = _load_persisted_snapshot()
+    except Exception:
+        LOGGER.warning("gdacs_snapshot_read_unavailable")
+        stored = None
 
-        return {
-            "source": "GDACS",
-            "mode": "last_known_good",
-            "current": False,
-            "country": "India",
-            "verified_at": verified_at,
-            "age_seconds": int(age),
-            "max_age_seconds": MAX_SNAPSHOT_AGE_SECONDS,
-            "total_events": len(incidents),
-            "incidents": [dict(item) for item in incidents],
-        }
+    # Prefer the newer verified feed when another worker wrote to Postgres.
+    if stored is not None and (
+        memory is None or
+        datetime.fromisoformat(stored["verified_at"].replace("Z", "+00:00"))
+        > datetime.fromisoformat(memory["verified_at"].replace("Z", "+00:00"))
+    ):
+        return stored
+    if memory is not None:
+        return memory
+    raise GDACSUnavailable("No recent verified GDACS snapshot available")
 
 
 def fetch_historical_india(start_date: date, end_date: date):

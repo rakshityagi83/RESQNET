@@ -15,6 +15,8 @@ def empty_cache(monkeypatch):
         "incidents": None, "fresh_until": 0.0, "retry_after": 0.0,
         "last_verified_at": None, "last_success_monotonic": None,
     })
+    monkeypatch.setattr(gdacs, "_persist_verified_snapshot", lambda *_: False)
+    monkeypatch.setattr(gdacs, "_load_persisted_snapshot", lambda: None)
 
 
 def feature(*, country="India", event_id=42, coords=(77.2, 28.6),
@@ -311,3 +313,52 @@ def test_snapshot_endpoint_never_fetches_upstream(monkeypatch):
     monkeypatch.setattr(gdacs.urllib.request, "urlopen", unexpected_fetch)
     with pytest.raises(gdacs.GDACSUnavailable):
         gdacs.get_last_known_good_india()
+
+
+def test_persisted_snapshot_is_available_after_process_cache_is_cleared(monkeypatch):
+    from datetime import datetime, timezone
+    expected = {
+        "source": "GDACS", "mode": "last_known_good", "current": False,
+        "country": "India", "verified_at": datetime.now(timezone.utc).isoformat(),
+        "age_seconds": 60, "max_age_seconds": 86400,
+        "total_events": 0, "incidents": [],
+    }
+    monkeypatch.setattr(gdacs, "_load_persisted_snapshot", lambda: expected)
+    assert gdacs.get_last_known_good_india() == expected
+    # The persistent snapshot is never promoted into live availability.
+    assert gdacs._CACHE["incidents"] is None
+
+
+def test_persistence_write_failure_does_not_override_valid_live_data(monkeypatch, caplog):
+    mock_live(monkeypatch, {"features": [feature()]})
+
+    def fail(*_):
+        raise OSError("database unreachable")
+    monkeypatch.setattr(gdacs, "_persist_verified_snapshot", fail)
+    assert len(gdacs.fetch_live_india()) == 1
+    assert "gdacs_snapshot_write_unavailable" in caplog.text
+    assert "database unreachable" not in caplog.text
+
+
+def test_persistence_read_failure_preserves_bounded_memory_reference(monkeypatch):
+    mock_live(monkeypatch, {"features": [feature()]})
+    gdacs.fetch_live_india()
+
+    def fail():
+        raise OSError("db unavailable")
+    monkeypatch.setattr(gdacs, "_load_persisted_snapshot", fail)
+    assert gdacs.get_last_known_good_india()["total_events"] == 1
+
+
+def test_newer_persisted_reference_takes_precedence(monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    mock_live(monkeypatch, {"features": [feature()]})
+    gdacs.fetch_live_india()
+    newer = (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat()
+    durable = {
+        "source": "GDACS", "mode": "last_known_good", "current": False,
+        "country": "India", "verified_at": newer, "age_seconds": 0,
+        "max_age_seconds": 86400, "total_events": 0, "incidents": [],
+    }
+    monkeypatch.setattr(gdacs, "_load_persisted_snapshot", lambda: durable)
+    assert gdacs.get_last_known_good_india() == durable
