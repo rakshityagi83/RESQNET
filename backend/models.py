@@ -7,10 +7,12 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    JSON,
     String,
     Text,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from database import Base
@@ -190,3 +192,16 @@ class AiAnalysisQuota(Base):
     )
     request_count = Column(Integer, nullable=False)
     window_started_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class GdacsVerifiedSnapshot(Base):
+    """Single latest India GDACS snapshot; never an operational live feed."""
+
+    __tablename__ = "gdacs_verified_snapshots"
+
+    snapshot_key = Column(String(16), primary_key=True)
+    verified_at = Column(DateTime(timezone=True), nullable=False)
+    incidents = Column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+    )

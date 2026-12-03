@@ -16,10 +16,10 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
 EXPECTED_DATABASE = "neondb"
-EXPECTED_MIGRATION = "b7a1c9e2064d"
+EXPECTED_MIGRATION = "c21f07e9a4bd"
 EXPECTED_TABLES = (
     "warehouses", "inventory", "allocations", "users", "user_sessions",
-    "login_rate_limits", "ai_analysis_quotas",
+    "login_rate_limits", "ai_analysis_quotas", "gdacs_verified_snapshots",
 )
 
 

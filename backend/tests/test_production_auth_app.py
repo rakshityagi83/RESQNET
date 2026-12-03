@@ -4,6 +4,7 @@ import pytest
 
 from production_auth_app import (
     EXPECTED_REVISION,
+    SNAPSHOT_REVISION,
     REQUIRED_TABLES,
     _is_local_host,
     validate_production_settings,
@@ -134,3 +135,17 @@ def test_database_schema_verification():
 def test_bad_database_rejected(override):
     with pytest.raises(RuntimeError):
         verify_production_database(FakeConnection(**override), "resqnet_prod")
+
+
+def test_snapshot_revision_requires_snapshot_table():
+    verify_production_database(
+        FakeConnection(revision=SNAPSHOT_REVISION), "resqnet_prod"
+    )
+    with pytest.raises(RuntimeError, match="snapshot migration"):
+        verify_production_database(
+            FakeConnection(
+                revision=SNAPSHOT_REVISION,
+                missing_table="gdacs_verified_snapshots",
+            ),
+            "resqnet_prod",
+        )

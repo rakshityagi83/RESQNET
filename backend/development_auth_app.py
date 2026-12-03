@@ -19,6 +19,7 @@ from login_rate_limiter import get_rate_limit_key
 
 EXPECTED_DATABASE = "resqnet_db"
 EXPECTED_REVISION = "b7a1c9e2064d"
+SNAPSHOT_REVISION = "c21f07e9a4bd"
 ALLOWED_FRONTENDS = {"http://localhost:5173", "http://localhost:5174"}
 
 
@@ -78,7 +79,7 @@ def verify_development_database(db):
     revision = db.execute(
         text("SELECT version_num FROM alembic_version")
     ).scalar_one()
-    if revision != EXPECTED_REVISION:
+    if revision not in {EXPECTED_REVISION, SNAPSHOT_REVISION}:
         raise RuntimeError("Development database migrations are not current")
 
     for table in (
@@ -95,6 +96,12 @@ def verify_development_database(db):
             {"table_name": f"public.{table}"},
         ).scalar_one() is None:
             raise RuntimeError("Required development database table is missing")
+
+    if revision == SNAPSHOT_REVISION and db.execute(
+        text("SELECT to_regclass(:table_name)"),
+        {"table_name": "public.gdacs_verified_snapshots"},
+    ).scalar_one() is None:
+        raise RuntimeError("GDACS snapshot migration table is missing")
 
     isolation = db.execute(text("SHOW transaction_isolation")).scalar_one()
     if isolation.lower() != "read committed":

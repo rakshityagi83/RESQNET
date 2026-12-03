@@ -20,6 +20,7 @@ from browser_security import configured_frontend_origin
 
 
 EXPECTED_REVISION = "b7a1c9e2064d"
+SNAPSHOT_REVISION = "c21f07e9a4bd"
 REQUIRED_TABLES = (
     "warehouses", "inventory", "allocations", "users", "user_sessions",
     "login_rate_limits", "ai_analysis_quotas",
@@ -99,7 +100,9 @@ def verify_production_database(connection, expected_database: str) -> None:
         raise RuntimeError("Unexpected production database identity")
 
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    if revision != EXPECTED_REVISION:
+    # Transitional rollout: old schema remains valid until a separately
+    # authorized, additive migration upgrades the staging database.
+    if revision not in {EXPECTED_REVISION, SNAPSHOT_REVISION}:
         raise RuntimeError("Production database migrations are not current")
 
     for table in REQUIRED_TABLES:
@@ -109,6 +112,14 @@ def verify_production_database(connection, expected_database: str) -> None:
         ).scalar_one()
         if present is None:
             raise RuntimeError("Required production database table is missing")
+
+    if revision == SNAPSHOT_REVISION:
+        snapshot_table = connection.execute(
+            text("SELECT to_regclass(:table_name)"),
+            {"table_name": "public.gdacs_verified_snapshots"},
+        ).scalar_one()
+        if snapshot_table is None:
+            raise RuntimeError("GDACS snapshot migration table is missing")
 
     isolation = connection.execute(text("SHOW transaction_isolation")).scalar_one()
     if isolation.lower() != "read committed":
