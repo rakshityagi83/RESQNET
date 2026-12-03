@@ -53,7 +53,8 @@ def test_preflight_fails_closed_on_wrong_schema(bad):
 
 
 def test_hidden_url_and_explicit_confirmation(monkeypatch, capsys):
-    raw = "postgresql://user:password@ep-safe.ap-southeast-1.aws.neon.tech/neondb"
+    raw = ("postgresql://user:password@"
+           "ep-misty-pine-bivf7arm.c-5.ap-southeast-1.aws.neon.tech/neondb")
     class FakeContext:
         def __enter__(self):
             return Connection()
@@ -64,8 +65,35 @@ def test_hidden_url_and_explicit_confirmation(monkeypatch, capsys):
     monkeypatch.setattr(target, "create_engine", lambda *args, **kwargs: fake_engine)
     monkeypatch.setattr(target.getpass, "getpass", lambda *args: raw)
     monkeypatch.setattr("builtins.input", lambda *args: "CANCEL")
-    assert target.main(["--migrate"]) == 1
+    from unittest.mock import patch
+    with patch.dict(target.sys.modules) as modules:
+        for name in ("database", "main", "models", "account_service"):
+            modules.pop(name, None)
+        assert target.main(["--migrate"]) == 1
     output = capsys.readouterr().out
     assert "CANCELLED" in output
     assert "password" not in output
-    assert "ep-safe" in output
+    assert target.STAGING_HOST in output
+
+
+def test_migration_requires_exact_known_neon_host(monkeypatch, capsys):
+    from unittest.mock import patch
+    monkeypatch.setattr(target.getpass, "getpass", lambda *_: (
+        "postgresql://user:password@ep-other.c-5.ap-southeast-1.aws.neon.tech/neondb"
+    ))
+    with patch.dict(target.sys.modules) as modules:
+        for name in ("database", "main", "models", "account_service"):
+            modules.pop(name, None)
+        assert target.main(["--check"]) == 1
+    assert "Unsafe staging" in capsys.readouterr().out
+
+
+def test_pg_override_rejected_before_url_prompt(monkeypatch):
+    from unittest.mock import patch
+    monkeypatch.setenv("PGHOSTADDR", "127.0.0.1")
+    with patch.dict(target.sys.modules) as modules:
+        for name in ("database", "main", "models", "account_service"):
+            modules.pop(name, None)
+        with patch.object(target.getpass, "getpass") as prompt:
+            assert target.main(["--check"]) == 1
+            prompt.assert_not_called()

@@ -29,8 +29,8 @@ from `backend`, with the Python venv available:
 .\venv\Scripts\python.exe upgrade_neon_staging_snapshot.py --check
 ```
 
-The script prompts **privately** for the direct Neon staging URL; it requires
-`ep-*.neon.tech`, database `neondb` and strict TLS hostname verification.
+The script prompts **privately** for the direct Neon staging URL; it requires the **pinned, exact staging Neon host**, database `neondb`,
+and strict TLS hostname verification. PostgreSQL routing overrides are rejected.
 Get the URL from the known, authorized Neon staging connection settings.
 Never paste credentials into chat, version control, or shell command history.
 

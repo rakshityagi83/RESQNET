@@ -25,6 +25,8 @@ from migrate_neon_staging import (
 )
 
 STAGING_HOST = "ep-misty-pine-bivf7arm.c-5.ap-southeast-1.aws.neon.tech"
+PRE_SNAPSHOT_REVISION = "b7a1c9e2064d"
+SNAPSHOT_TABLE = "gdacs_verified_snapshots"
 ADMIN_USERNAME = "resqnet_staging_admin"
 CONFIRM_PHRASE = "CREATE RESQNET STAGING ADMIN"
 
@@ -51,7 +53,7 @@ def preflight(conn):
     revision = conn.execute(text(
         "SELECT version_num FROM public.alembic_version"
     )).scalar_one()
-    if revision != EXPECTED_MIGRATION:
+    if revision not in (PRE_SNAPSHOT_REVISION, EXPECTED_MIGRATION):
         raise RuntimeError("Neon staging schema revision does not match")
 
     isolation = conn.execute(text("SHOW transaction_isolation")).scalar_one()
@@ -59,12 +61,20 @@ def preflight(conn):
         raise RuntimeError("Unexpected transaction isolation")
 
     for table in EXPECTED_TABLES:
+        if table == SNAPSHOT_TABLE and revision == PRE_SNAPSHOT_REVISION:
+            continue
         present = conn.execute(
             text("SELECT to_regclass(:table_name)"),
             {"table_name": "public." + table},
         ).scalar_one()
         if present is None:
             raise RuntimeError("Required staging table missing")
+
+    if revision == PRE_SNAPSHOT_REVISION and conn.execute(
+        text("SELECT to_regclass(:table_name)"),
+        {"table_name": "public." + SNAPSHOT_TABLE},
+    ).scalar_one() is not None:
+        raise RuntimeError("Untracked GDACS snapshot table in staging database")
 
     return conn.execute(text("SELECT count(*) FROM public.users")).scalar_one()
 

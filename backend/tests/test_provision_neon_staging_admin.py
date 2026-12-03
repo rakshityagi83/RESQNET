@@ -78,6 +78,17 @@ def test_database_preflight_fail_closed(kwargs):
         staging.preflight(FakeConnection(**kwargs))
 
 
+def test_upgraded_preflight_requires_snapshot_table():
+    upgraded = FakeConnection(revision=staging.EXPECTED_MIGRATION)
+    assert staging.preflight(upgraded) == 0
+    missing = FakeConnection(
+        revision=staging.EXPECTED_MIGRATION,
+        missing_table=staging.SNAPSHOT_TABLE,
+    )
+    with pytest.raises(RuntimeError, match="Required staging table"):
+        staging.preflight(missing)
+
+
 def test_valid_preflight_contains_only_selects_and_show():
     conn = FakeConnection(count=0)
     assert staging.preflight(conn) == 0

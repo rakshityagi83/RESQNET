@@ -11,11 +11,15 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
-from migrate_neon_staging import safe_neon_url
+from provision_neon_staging_admin import verified_staging_url, STAGING_HOST
 
 OLD_REVISION = "b7a1c9e2064d"
 NEW_REVISION = "c21f07e9a4bd"
 STAGING_DATABASE = "neondb"
+FORBIDDEN_PG_ENV = (
+    "PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGHOST", "PGPORT",
+    "PGDATABASE", "PGUSER", "PGOPTIONS", "PGSSLMODE", "PGSSLROOTCERT",
+)
 STAGING_TABLES = (
     "warehouses", "inventory", "allocations", "users", "user_sessions",
     "login_rate_limits", "ai_analysis_quotas",
@@ -78,16 +82,22 @@ def main(argv=None):
         print("STOP: Run from a fresh, standalone Python process")
         return 1
 
+    if any(os.getenv(name) for name in FORBIDDEN_PG_ENV):
+        print("STOP: PostgreSQL connection overrides detected")
+        return 1
+
     print("Enter the DIRECT Neon staging connection string privately.")
     print("Input is hidden. Never paste the connection string into chat or Git.")
     try:
-        url = safe_neon_url(getpass.getpass("Direct Neon staging URL (hidden): "))
+        url = verified_staging_url(
+            getpass.getpass("Direct Neon staging URL (hidden): ")
+        )
     except ValueError:
         print("STOP: Unsafe staging connection destination")
         return 1
     print("Verified target database:", STAGING_DATABASE)
     print("Verified TLS: hostname validation enabled")
-    print("Verified host:", url.host)
+    print("Verified host:", STAGING_HOST)
 
     engine = None
     previous_url = os.environ.get("DATABASE_URL")
