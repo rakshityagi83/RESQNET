@@ -91,7 +91,7 @@ def postgres_login(monkeypatch):
             if (
                 database != "resqnet_test_concurrency"
                 or port != 5432
-                or revision != "b7a1c9e2064d"
+                or revision not in ("b7a1c9e2064d", "c21f07e9a4bd")
                 or not table_exists
             ):
                 pytest.fail("Unexpected PostgreSQL database state")

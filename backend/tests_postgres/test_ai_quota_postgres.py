@@ -45,7 +45,7 @@ def quota_account():
             )).scalar_one()
             if (
                 tuple(identity) != ("resqnet_test_concurrency", 5432)
-                or revision != "b7a1c9e2064d"
+                or revision not in ("b7a1c9e2064d", "c21f07e9a4bd")
                 or table_exists is None
             ):
                 pytest.fail("Unexpected isolated database state")

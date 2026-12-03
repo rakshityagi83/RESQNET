@@ -43,8 +43,9 @@ def lifecycle_setup(monkeypatch, session_test_headers):
                 )
             ).one()
 
-        if (name, port, revision) != (
-            "resqnet_test_concurrency", 5432, "b7a1c9e2064d"
+        if (
+            (name, port) != ("resqnet_test_concurrency", 5432)
+            or revision not in ("b7a1c9e2064d", "c21f07e9a4bd")
         ):
             pytest.fail("Unexpected test database identity or migration")
 
