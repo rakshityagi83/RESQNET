@@ -57,6 +57,10 @@
       "destination": "https://resqnet-staging-api.onrender.com/incidents"
     },
     {
+      "source": "/ops/gdacs",
+      "destination": "https://resqnet-staging-api.onrender.com/ops/gdacs"
+    },
+    {
       "source": "/health",
       "destination": "https://resqnet-staging-api.onrender.com/health"
     },
@@ -86,6 +90,15 @@
     },
     {
       "source": "/allocation/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, max-age=0"
+        }
+      ]
+    },
+    {
+      "source": "/ops/gdacs",
       "headers": [
         {
           "key": "Cache-Control",

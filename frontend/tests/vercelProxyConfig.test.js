@@ -10,7 +10,7 @@ const routes = [
   '/recommendations/:path*', '/routing/:path*',
   '/analyze-incident/:path*', '/india-incidents/snapshot',
   '/india-incidents', '/historical-incidents', '/priority-incidents', '/incidents',
-  '/health', '/ready'
+  '/ops/gdacs', '/health', '/ready'
 ]
 
 test('Vercel proxy config is valid JSON with supported routing keys', () => {
@@ -60,7 +60,7 @@ test('proxy never rewrites the React root, assets, or arbitrary URLs', () => {
 test('auth, inventory, allocation and queue paths have no-store policy', () => {
   const protectedPaths = [
     '/auth/:path*', '/allocations/:path*', '/allocation/:path*',
-    '/warehouses', '/warehouses/:path*', '/india-incidents/snapshot'
+    '/warehouses', '/warehouses/:path*', '/india-incidents/snapshot', '/ops/gdacs'
   ]
   for (const source of protectedPaths) {
     const headerRule = config.headers.find(rule => rule.source === source)
@@ -98,4 +98,14 @@ test('verified GDACS reference route is separate and not cached publicly', () =>
   assert.equal(config.rewrites[snapshotIndex].destination, apiOrigin + '/india-incidents/snapshot')
   assert.ok(config.headers.some(rule => rule.source === '/india-incidents/snapshot' &&
     rule.headers.some(header => header.key === 'Cache-Control' && header.value.includes('no-store'))))
+})
+
+test('admin-only GDACS operations route never permits caching', () => {
+  const rule = config.rewrites.find(item => item.source === '/ops/gdacs')
+  assert.ok(rule)
+  assert.equal(rule.destination, apiOrigin + '/ops/gdacs')
+  assert.deepEqual(
+    config.headers.find(item => item.source === '/ops/gdacs').headers,
+    [{ key: 'Cache-Control', value: 'private, no-store, max-age=0' }]
+  )
 })
