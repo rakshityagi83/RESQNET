@@ -13,6 +13,7 @@ from starlette.datastructures import MutableHeaders
 
 
 logger = logging.getLogger("resqnet.requests")
+SLOW_REQUEST_MS = 3000
 
 
 def _configure_logger():
@@ -58,17 +59,23 @@ class RequestObservabilityMiddleware:
         finally:
             route = scope.get("route")
             route_template = getattr(route, "path", None) or "<unmatched>"
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 3)
             event = {
                 "event": "http_request",
                 "request_id": request_id,
                 "method": scope.get("method", "UNKNOWN"),
                 "route": route_template,
                 "status_code": status_code,
-                "duration_ms": round((time.perf_counter() - start) * 1000, 3),
+                "duration_ms": elapsed_ms,
+                "slow": elapsed_ms >= SLOW_REQUEST_MS,
             }
             if error_type is not None:
                 event["error_type"] = error_type
-            logger.info(json.dumps(event, separators=(",", ":")))
+            serialized = json.dumps(event, separators=(",", ":"))
+            if event["slow"]:
+                logger.warning(serialized)
+            else:
+                logger.info(serialized)
 
 
 def configure_request_observability(app):

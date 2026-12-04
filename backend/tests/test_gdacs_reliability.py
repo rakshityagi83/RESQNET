@@ -362,3 +362,33 @@ def test_newer_persisted_reference_takes_precedence(monkeypatch):
     }
     monkeypatch.setattr(gdacs, "_load_persisted_snapshot", lambda: durable)
     assert gdacs.get_last_known_good_india() == durable
+
+
+def test_gdacs_success_and_cache_hit_update_monitoring(monkeypatch):
+    from gdacs_monitoring import GdacsTelemetry
+    monitor = GdacsTelemetry()
+    monkeypatch.setattr(gdacs, "GDACS_MONITOR", monitor)
+    mock_live(monkeypatch, {"features": [feature()]})
+    assert len(gdacs.fetch_live_india()) == 1
+    assert len(gdacs.fetch_live_india()) == 1
+    status = monitor.status()
+    assert status["feed_state"] == "healthy"
+    assert status["counters"]["fetch_successes"] == 1
+    assert status["counters"]["upstream_attempts"] == 1
+    assert status["counters"]["cache_hits"] == 1
+
+
+def test_gdacs_fetch_failure_updates_monitoring_without_logging_exception(monkeypatch):
+    from gdacs_monitoring import GdacsTelemetry
+    monitor = GdacsTelemetry()
+    monkeypatch.setattr(gdacs, "GDACS_MONITOR", monitor)
+    def offline(request, timeout):
+        raise TimeoutError("private-key-cannot-be-logged")
+    monkeypatch.setattr(gdacs.urllib.request, "urlopen", offline)
+    with pytest.raises(gdacs.GDACSUnavailable):
+        gdacs.fetch_live_india()
+    status = monitor.status()
+    assert status["feed_state"] == "degraded"
+    assert status["last_failure_category"] == "timeout"
+    assert status["counters"]["fetch_failures"] == 1
+    assert status["counters"]["upstream_attempts"] == 2

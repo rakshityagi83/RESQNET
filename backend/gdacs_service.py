@@ -15,6 +15,8 @@ import urllib.request
 
 import requests
 
+from gdacs_monitoring import GDACS_MONITOR
+
 
 LIVE_URL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP"
 HISTORY_URL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH"
@@ -171,10 +173,12 @@ def fetch_live_india():
     with _LOCK:
         now = time.monotonic()
         if _CACHE["incidents"] is not None and now < _CACHE["fresh_until"]:
+            GDACS_MONITOR.cache_hit()
             return list(_CACHE["incidents"])
         if now < _CACHE["retry_after"]:
             raise GDACSUnavailable("GDACS live feed temporarily unavailable. Retry shortly.")
 
+        started = time.perf_counter()
         incidents = None
         last_error = None
         attempts = 0
@@ -191,6 +195,11 @@ def fetch_live_india():
                 break
 
         if incidents is None:
+            GDACS_MONITOR.failed(
+                attempts=attempts,
+                duration_ms=(time.perf_counter() - started) * 1000,
+                category=_failure_category(last_error),
+            )
             _CACHE["retry_after"] = time.monotonic() + RETRY_SECONDS
             LOGGER.warning(
                 "gdacs_live_unavailable category=%s attempts=%d retry_seconds=%d",
@@ -199,6 +208,11 @@ def fetch_live_india():
             # Even previously cached incidents must not be presented as live.
             raise GDACSUnavailable("GDACS live feed temporarily unavailable.") from last_error
 
+        GDACS_MONITOR.fetched(
+            attempts=attempts,
+            duration_ms=(time.perf_counter() - started) * 1000,
+            recovered=attempts > 1,
+        )
         if attempts > 1:
             LOGGER.info("gdacs_live_recovered attempts=%d", attempts)
         verified_monotonic = time.monotonic()
@@ -213,6 +227,7 @@ def fetch_live_india():
         except Exception:
             # Persistence failures must not turn verified live data into 502.
             # Do not log SQL exception details (may include connection data).
+            GDACS_MONITOR.storage_failed("write")
             LOGGER.warning("gdacs_snapshot_write_unavailable")
         return list(incidents)
 
@@ -247,6 +262,7 @@ def get_last_known_good_india():
     try:
         stored = _load_persisted_snapshot()
     except Exception:
+        GDACS_MONITOR.storage_failed("read")
         LOGGER.warning("gdacs_snapshot_read_unavailable")
         stored = None
 

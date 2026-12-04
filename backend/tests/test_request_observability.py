@@ -51,6 +51,7 @@ def test_request_id_is_unique_and_returned_to_client():
     ]
     assert all(event["status_code"] == 200 for event in capture.events)
     assert all(event["duration_ms"] >= 0 for event in capture.events)
+    assert all(event["slow"] is False for event in capture.events)
 
 
 def test_secrets_and_raw_urls_never_appear_in_access_logs():
@@ -130,3 +131,24 @@ def test_error_log_does_not_include_exception_message():
     assert capture.events[0]["status_code"] == 500
     assert capture.events[0]["error_type"] == "RuntimeError"
     assert "VERY-SENSITIVE" not in json.dumps(capture.events)
+
+
+def test_slow_requests_use_warning_without_recording_secrets(monkeypatch):
+    import request_observability as observed
+    # Set low threshold rather than patching the shared process clock.
+    monkeypatch.setattr(observed, "SLOW_REQUEST_MS", 0)
+    capture = CaptureEvents()
+    logger.addHandler(capture)
+    try:
+        with _client() as client:
+            response = client.get(
+                "/resource/untrusted-identifier?token=secret-query-value",
+                headers={"Cookie": "resqnet_session=secret-cookie-value"},
+            )
+    finally:
+        logger.removeHandler(capture)
+    assert response.status_code == 200
+    assert capture.events[0]["slow"] is True
+    assert "untrusted-identifier" not in json.dumps(capture.events)
+    assert "secret-query-value" not in json.dumps(capture.events)
+    assert "secret-cookie-value" not in json.dumps(capture.events)
