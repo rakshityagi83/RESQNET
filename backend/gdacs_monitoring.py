@@ -11,6 +11,7 @@ import time
 logger = logging.getLogger("resqnet.gdacs.monitoring")
 ALERT_FAILURE_THRESHOLD = 3
 SLOW_FETCH_MS = 10_000
+MAX_RECENT_SUCCESS_AGE_SECONDS = 15 * 60
 SAFE_CATEGORIES = frozenset(
     {"timeout", "network", "upstream_http", "invalid_payload"}
 )
@@ -32,6 +33,7 @@ class GdacsTelemetry:
             "snapshot_read_failures": 0,
         }
         self._success_at = None
+        self._success_clock = None
         self._failure_at = None
         self._failure_category = None
         self._streak = 0
@@ -53,6 +55,7 @@ class GdacsTelemetry:
             if recovered:
                 self._counters["retry_recoveries"] += 1
             self._success_at = self._now()
+            self._success_clock = self._monotonic()
             self._streak = 0
             self._last_duration_ms = round(max(0, duration_ms), 1)
             self._last_attempts = attempts
@@ -89,10 +92,17 @@ class GdacsTelemetry:
     def status(self):
         """Observed worker status: no claim of real-time provider availability."""
         with self._lock:
+            verified_age = (
+                max(0, int(self._monotonic() - self._success_clock))
+                if self._success_clock is not None else None
+            )
             if self._streak >= ALERT_FAILURE_THRESHOLD:
                 state = "alert"
             elif self._streak:
                 state = "degraded"
+            elif verified_age is not None and verified_age > MAX_RECENT_SUCCESS_AGE_SECONDS:
+                # No new probe: don't claim the provider is down or healthy.
+                state = "unverified"
             elif self._success_at:
                 state = "healthy"
             else:
@@ -102,6 +112,7 @@ class GdacsTelemetry:
                 "alert_active": self._streak >= ALERT_FAILURE_THRESHOLD,
                 "consecutive_failures": self._streak,
                 "last_success_at": self._success_at,
+                "last_success_age_seconds": verified_age,
                 "last_failure_at": self._failure_at,
                 "last_failure_category": self._failure_category,
                 "last_fetch_duration_ms": self._last_duration_ms,

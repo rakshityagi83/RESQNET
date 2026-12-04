@@ -62,3 +62,14 @@ def test_slow_fetch_and_storage_errors(caplog):
     assert "gdacs_slow_fetch duration_ms=12345 attempts=2" in caplog.text
     assert state["counters"]["snapshot_read_failures"] == 1
     assert state["counters"]["snapshot_write_failures"] == 1
+
+
+def test_old_success_without_subsequent_probe_is_unverified_not_healthy():
+    monitor, now, monotonic = clock()
+    monitor.fetched(attempts=1, duration_ms=70, recovered=False)
+    monotonic[0] += 901
+    state = monitor.status()
+    assert state["feed_state"] == "unverified"
+    assert state["alert_active"] is False
+    assert state["last_success_age_seconds"] == 901
+    assert state["counters"]["fetch_failures"] == 0

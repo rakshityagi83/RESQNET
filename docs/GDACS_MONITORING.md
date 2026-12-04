@@ -8,7 +8,9 @@ Vercel rewrites the exact route to staging Render with
 
 `feed` tracks observed fetch successes, failures, timeout category, attempted
 retries, cache hits, last fetch duration, and snapshot read/write errors.
-Values are **process-local**, reset on worker restart, and do not constitute
+After 15 minutes without a new verified success, `feed_state` becomes
+`unverified` (not an outage assertion); `last_success_age_seconds` reports
+age. Values are **process-local**, reset on worker restart, and do not constitute
 continuous upstream monitoring. `snapshot` shows only non-live availability,
 UTC verified_at and age_seconds; it never publishes incident details.
 The endpoint does **not** call GDACS or change data. `/ready` remains
