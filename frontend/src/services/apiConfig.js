@@ -43,12 +43,14 @@ export function resolveApiConfig({
     ['5173', '5174'].includes(port)
 
   if (localDev) {
-    if (configuredUrl && configuredUrl !== 'http://localhost:8000') {
+    const baseUrl = configuredUrl || 'http://localhost:8000'
+
+    if (!['http://localhost:8000', 'http://localhost:8001'].includes(baseUrl)) {
       throw new Error('Unsafe development API destination.')
     }
 
     return {
-      baseUrl: 'http://localhost:8000',
+      baseUrl,
       authEnabled: true
     }
   }

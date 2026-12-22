@@ -1,31 +1,81 @@
-# RESQNET Vercel staging reverse proxy
+﻿# RESQNET — Vercel and Render Staging Proxy
 
-The Vite build uses a **same-origin** API base in HTTPS production. The `frontend/vercel.json` rewrites only known RESQNET API paths to the separate HTTPS Render backend. This keeps the browser's request URL on the Vercel staging host, matching the `Secure`, `HttpOnly`, `SameSite=Lax` session cookie and exact `FRONTEND_URL` origin policy. This is not authorization: FastAPI enforces authentication, RBAC and CSRF.
+## Purpose
 
-## Environments
+The RESQNET staging frontend is hosted on Vercel and communicates with
+the staging FastAPI backend on Render through same-origin API rewrites.
 
-- Frontend: `https://resqnet-git-resqnet-v2-dev-rt-e21e.vercel.app` (branch-specific preview address)
-- Backend: `https://resqnet-staging-api.onrender.com` (Docker staging service)
-- Vercel build framework: Vite, with **Root Directory `frontend`**, output `dist`.
-- Render `FRONTEND_URL` must be exactly the Vercel branch URL above (without a trailing slash).
-- Render `DATABASE_URL` must use the **direct** Neon staging connection with `postgresql+psycopg` and `sslmode=verify-full`; do not upload local `.env` or database files.
-- Production domain `resqnet-mu.vercel.app` and the existing Render `main` service must remain untouched.
+This document describes the staging arrangement only. It is not a
+production deployment guide.
 
-## Routes and protection
+## Staging environment
 
-Only the existing app's API routes are proxied: `/auth/*`, warehouse, allocation, recommendation, routing and incident routes, plus `/health` and `/ready`. Do not add a broad `/:path*` rewrite; it can intercept frontend assets and normal routes. Sensitive API response paths specify `Cache-Control: private, no-store, max-age=0`. The backend must independently return appropriate no-store headers for responses containing private data, even on direct requests to its Render domain.
+- Frontend: Vercel preview deployment for branch `resqnet-v2-dev`.
+- Preview URL: `https://resqnet-git-resqnet-v2-dev-rt-e21e.vercel.app`
+- Backend: `https://resqnet-staging-api.onrender.com`
+- Database: Neon staging project `resqnet-staging`, database `neondb`.
+- Production Vercel and Render services are separate and outside this
+  staging configuration.
 
-**Do not publicly recruit users or create real disaster-response operations yet.** The fresh Neon DB contains no staging accounts. Provision a new staging-only admin/operator by a separately reviewed secure procedure; do not copy development passwords or users. Verify CSRF, role enforcement, rate limiting, cookie scope and login/logout via the Vercel HTTPS host. With a reverse proxy, Render may see a proxy IP instead of the original client; assess and fix the authentication rate-limit IP model before multi-user exposure. Vercel Preview Deployment Protection may prevent outside visitors from accessing staging; keep it enabled during tests and do not share bypass secrets.
+## Request routing
 
-## Local verification
+The frontend uses Vercel rewrites to forward API requests to the staging
+Render backend.
 
-From `frontend` run `node --test` and `npm run build`. The Vercel rewrite file takes effect only on a new **Preview** deployment of `resqnet-v2-dev`, not on `localhost:5173`.
+The login route `/auth/login` is handled by the server-side function
+`/api/auth-login` before the broader `/auth/:path*` rewrite.
 
-## Post-deployment smoke tests (no credentials)
+The login function signs the client-IP assertion for backend validation.
+See `docs/SIGNED_LOGIN_PROXY.md` for the security design and limitations.
 
-1. Open `https://resqnet-git-resqnet-v2-dev-rt-e21e.vercel.app/health`. Verify the Render JSON `status: healthy`, not HTML.
-2. Open `/ready` at the **same Vercel host**. Verify ready status and DB response, not HTML.
-3. Load the dashboard from the Vercel branch URL. Verify no accidental calls to the separate Render hostname from the browser.
-4. **Before testing login**, establish staging-only accounts and a safe process for rotating credentials. Authentication smoke tests are a separate checkpoint.
+Other API routes are forwarded through the configured staging rewrites.
+Sensitive API responses use the configured no-store cache policy.
 
-Vercel official documentation: https://vercel.com/docs/routing/rewrites
+## Staging authentication verification
+
+The following checks have been completed through the Vercel preview
+frontend:
+
+- Admin login succeeded.
+- The dashboard loaded after login.
+- The authenticated session persisted after a page refresh.
+- Logout succeeded.
+- Access after logout was unauthenticated.
+- An operator request to the admin-only pending allocations endpoint
+  returned HTTP 403.
+- An admin request to the same endpoint returned HTTP 200.
+
+The staging account verification scripts also confirmed that the
+expected admin and operator accounts exist.
+
+These results verify the tested login, session and role-enforcement
+paths. They are not a complete security audit or a guarantee that every
+API route has been tested.
+
+## Security boundaries
+
+- Keep staging secrets in the relevant provider's server-side environment
+  configuration.
+- Never expose signing keys or backend credentials through `VITE_*`
+  variables.
+- Keep the signed login proxy target restricted to the staging backend.
+- Do not trust arbitrary client-supplied forwarding headers.
+- Keep staging and production credentials, databases and deployments
+  independent.
+- Do not use this staging configuration as production configuration
+  without a separate review and end-to-end verification.
+
+## Operational limitations
+
+This staging setup is intended for development, demonstration and
+verification.
+
+It does not establish production disaster-response readiness. Production
+operation would require separately reviewed infrastructure, security,
+backups, recovery procedures, monitoring and operational ownership.
+
+## Production boundary
+
+Do not change production Vercel or Render services while maintaining
+this staging environment. Staging changes must remain scoped to the
+`resqnet-v2-dev` preview and its staging backend.

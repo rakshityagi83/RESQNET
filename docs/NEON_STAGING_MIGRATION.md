@@ -1,49 +1,78 @@
-# RESQNET — guarded Neon staging schema initialization
+﻿# RESQNET — Neon Staging Database (Migration Record)
 
-One-time staging schema setup for the **new, empty** database `neondb` in the separate Neon project `resqnet-staging`. No local development data is copied.
+## Purpose
 
-## Safety model
+This document records the guarded initialization and current state of the
+RESQNET staging PostgreSQL database. It is not a setup guide for a new
+database.
 
-- Run with the backend virtual environment in a **new process**; this tool does not edit `.env` files.
-- Paste the secret **direct** Neon connection URL into a hidden `getpass` prompt, never into PowerShell command history or chat.
-- Reject local hosts, pooled endpoints, wrong database name, nonstandard ports, unsupported URL options and plaintext TLS.
-- Force verified TLS (`sslmode=verify-full`) and the installed `certifi` root certificate bundle. The script overrides the insecure `sslmode=require` default shown by some provider UI connection strings.
-- Verify `neondb`, `public` schema, zero application tables and no `alembic_version` table before schema writes.
-- Require Alembic's local migration head to match `b7a1c9e2064d`. The migration uses the **preflighted connection** via Alembic `Config.attributes["connection"]`.
-- In `--migrate` mode, require explicit confirmation before applying migrations. Validate the resulting version and required tables afterward. PostgreSQL transactional DDL provides rollback if a migration fails.
-- Never print the URL, password, database driver exception, or local `.env` secrets.
+## Staging database
 
-## Read-only preflight — do this first
+- Provider: Neon
+- Project: `resqnet-staging`
+- Database: `neondb`
+- Connection: direct Neon PostgreSQL endpoint with TLS verification.
+- Environment: staging only.
 
-1. In Neon console, open project **resqnet-staging**, branch **production**, and click **Connect**.
-2. Choose the database **neondb**, switch **Connection pooling OFF** (direct connection), and copy the **connection string**. Do not use the "agent setup" prompt.
-3. In Cursor's new PowerShell terminal:
+No local development database was copied into this staging database.
 
-```powershell
-cd "C:\Users\rakshit\OneDrive\Desktop\RESQNET\backend"
-.\venv\Scripts\python.exe migrate_neon_staging.py --check
-```
+## Migration state
 
-Paste the Neon string at the hidden prompt; it won't be echoed. The script prints the target host and `neondb` identity, then verifies the fresh schema and prints `CHECK COMPLETE: No schema changes made`. If this check fails, stop and inspect the provider connection settings without sharing the URL.
+The staging schema has been initialized using the guarded migration
+procedure in `backend/migrate_neon_staging.py`.
 
-## Initialize the schema — only after the read-only preflight passes
+The expected current Alembic revision is:
 
-```powershell
-cd "C:\Users\rakshit\OneDrive\Desktop\RESQNET\backend"
-.\venv\Scripts\python.exe migrate_neon_staging.py --migrate
-```
+`c21f07e9a4bd`
 
-Paste the *same direct Neon string* at the hidden prompt. Verify the printed non-secret host and database match the earlier run, then type `MIGRATE resqnet-staging`. The script applies the existing RESQNET migrations, verifies the expected revision and tables, and exits.
+The migration history includes the AI quota migration
+`b7a1c9e2064d` and the later GDACS verified-snapshot migration
+`c21f07e9a4bd`.
 
-**Do not run `alembic upgrade head` directly in the normal local backend terminal:** the existing Alembic environment imports the local database configuration. Do not overwrite `backend/.env` or copy a Neon secret into Git or chat.
+The migration script validates the intended database identity and
+preconditions before allowing schema initialization. Its expected target
+is deliberately restricted to the staging database.
 
-## After migration
+## Account verification
 
-In Neon SQL Editor (project `resqnet-staging`, branch `production`), run:
+The guarded staging account checks have been run in check-only mode.
 
-```sql
-SELECT version_num FROM public.alembic_version;
-SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name;
-```
+- The expected staging admin account was found.
+- The expected staging operator account was found.
+- The database, migration revision, required tables and account roster
+  passed the checks.
+- Check-only mode made no database changes.
 
-Expected revision: `b7a1c9e2064d`. Next: configure the managed backend hosting environment and HTTPS frontend API proxy; this script does **not** deploy an app or create users.
+These checks do not disclose or document account passwords or secrets.
+
+## Important: do not rerun initialization
+
+The staging database is already initialized.
+
+Do not run `backend/migrate_neon_staging.py` in migration mode or execute
+`alembic upgrade head` against this existing staging database as part of
+routine verification.
+
+Do not run account creation commands merely to repeat the checks.
+Use the provisioning scripts' check-only mode for read-only verification.
+
+A future database or migration operation requires a separately reviewed
+plan, an explicit target confirmation and an appropriate backup or
+recovery strategy.
+
+## Safety boundaries
+
+- Keep staging credentials and connection strings out of Git.
+- Do not copy production data into staging.
+- Do not point staging scripts at the production database.
+- Do not modify production Vercel or Render configuration as part of
+  staging maintenance.
+- Do not weaken the migration script's database identity checks.
+- Treat schema changes as controlled operations, not routine cleanup.
+
+## Scope and limitations
+
+This record describes the verified staging setup. It does not claim that
+the application is deployed for production disaster response, nor does it
+replace backup, recovery, monitoring or operational procedures required
+for a production service.

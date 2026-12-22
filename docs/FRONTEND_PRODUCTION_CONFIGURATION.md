@@ -23,7 +23,7 @@ review.
 
 | Runtime | API base | Authentication |
 | --- | --- | --- |
-| Vite dev at `http://localhost:5173` or `:5174` | `http://localhost:8000` | Enabled |
+| Vite dev at `http://localhost:5173` or `:5174` | `http://localhost:8000` by default; explicitly allowed `http://localhost:8001` | Enabled |
 | Other development hostname | Same-origin relative requests | Disabled |
 | HTTPS non-local production | Same-origin relative requests | Enabled |
 | Local `vite preview` of production build | Same-origin relative requests | Disabled |
@@ -32,7 +32,7 @@ review.
 `VITE_API_URL` may be omitted in production, or may equal the exact frontend
 HTTPS origin. Another hostname, port, or scheme is rejected rather than
 silently sending credentials there. In localhost development only
-`http://localhost:8000` is accepted as an explicit API URL.
+`http://localhost:8000` and `http://localhost:8001` are accepted as explicit API URLs.
 
 **Do not store secrets in `VITE_*` variables:** Vite embeds these values in
 public JavaScript bundles. The production backend requires its own server-side
@@ -47,6 +47,6 @@ npm run build
 ```
 
 Local development auth should continue to work on `http://localhost:5173`
-with `development_auth_app` running on port 8000. Testing production login
+with `development_auth_app` running on port 8000 by default, or port 8001 when explicitly configured. Testing production login
 requires the actual HTTPS reverse-proxy staging environment; `vite preview`
 locally does not prove that cookie and session handling works in production.

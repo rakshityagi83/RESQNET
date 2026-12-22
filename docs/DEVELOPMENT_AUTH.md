@@ -79,8 +79,14 @@ test database using this command.
 
 ## Browser integration
 
-The current frontend auth client is intentionally fixed to
-`http://localhost:8000`, so it will **not** switch over to port 8001. Port 8001
-is a safe startup test only. After confirming the new app is working, stop the
-old process on 8000 and restart this app on 8000 for browser testing. Do this
-as a separate checkpoint to avoid losing track of the active database.
+The frontend defaults to `http://localhost:8000` when `VITE_API_URL` is not
+set. It also supports explicitly configured local backend URLs on ports 8000
+and 8001.
+
+For browser testing against a backend running on port 8001, set
+`VITE_API_URL=http://localhost:8001` in the frontend's private
+`.env.local` file, then restart the Vite development server so the setting
+takes effect. For the normal local setup, use `http://localhost:8000`.
+
+Keep local environment files private and do not commit them. Verify the
+active API destination in the browser's Network panel before testing.

@@ -15,11 +15,22 @@ function config(origin, mode = 'production', configuredUrl = '') {
   })
 }
 
-test('localhost Vite dev uses existing backend and enables auth', () => {
+test('localhost Vite dev allows only the two approved backend ports and enables auth', () => {
   assert.deepEqual(config('http://localhost:5173', 'development'), {
     baseUrl: 'http://localhost:8000', authEnabled: true
   })
-  assert.equal(config('http://localhost:5174', 'development').authEnabled, true)
+
+  assert.deepEqual(config('http://localhost:5174', 'development'), {
+    baseUrl: 'http://localhost:8000', authEnabled: true
+  })
+
+  assert.deepEqual(config('http://localhost:5173', 'development', 'http://localhost:8001'), {
+    baseUrl: 'http://localhost:8001', authEnabled: true
+  })
+
+  assert.deepEqual(config('http://localhost:5174', 'development', 'http://localhost:8001'), {
+    baseUrl: 'http://localhost:8001', authEnabled: true
+  })
 })
 
 test('localhost dev rejects arbitrary credential destinations', () => {

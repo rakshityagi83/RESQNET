@@ -1,183 +1,147 @@
-# RESQNET 🌊
+﻿# RESQNET
+### Disaster Intelligence and Relief Coordination Network
 
-### Disaster Intelligence & Autonomous Relief Coordination Network
+RESQNET is an India-focused disaster intelligence and relief coordination platform. It combines disaster-feed monitoring, incident prioritisation, warehouse inventory management, resource allocation and route planning in a secure web application.
 
-**An intelligent disaster-response coordination platform designed to simulate emergency resource allocation and autonomous relief route planning.**
+## Key capabilities
 
----
+- Disaster monitoring through GDACS.
+- Incident prioritisation and last-known-good snapshots.
+- Warehouse and inventory management.
+- Resource allocation and shortage detection.
+- Road-route estimation using OSRM.
+- Session authentication and role-based access control.
+- CSRF protection and login rate limiting.
+- AI analysis quotas.
+- Health, readiness and structured request logging.
 
-## 🚨 Problem Statement
+## Technology stack
 
-During natural disasters such as floods, emergency response teams face challenges involving resource shortages, delayed coordination, affected population prioritisation and blocked transportation routes.
+| Layer | Technologies |
+|---|---|
+| Frontend | React, Vite, JavaScript, Tailwind CSS |
+| Mapping | Leaflet, React Leaflet, OpenStreetMap |
+| Backend | Python, FastAPI |
+| Database | PostgreSQL, SQLAlchemy, Alembic |
+| Authentication | Sessions, RBAC, CSRF |
+| Disaster data | GDACS |
+| AI | Google GenAI |
+| Testing | pytest, Node.js test runner |
+| Infrastructure | Vercel Preview, Render Staging, Neon |
+| Containers | Docker |
 
-RESQNET explores how intelligent algorithms can help coordinate relief operations and improve resource distribution.
+## Architecture
 
-## 💡 Our Solution
+Staging deployment:
 
-RESQNET is a disaster-management dashboard that simulates emergency scenarios and helps coordinate relief resources.
-
-It analyses affected locations, calculates priority scores, allocates available supplies and plans routes while avoiding blocked roads.
-
-## ✨ Key Features
-
-- **Disaster Monitoring:** View affected locations and incident details.
-- **Flood Simulation:** Activate a simulated flood scenario involving multiple locations.
-- **Priority Analysis:** Calculate incident priority scores using severity and affected population.
-- **Smart Resource Allocation:** Distribute food, drinking water and medical supplies according to requirements and available inventory.
-- **Shortage Detection:** Identify resource shortages at affected locations.
-- **Autonomous Route Planning:** Calculate shortest routes using Dijkstra's algorithm.
-- **Blocked Road Avoidance:** Exclude blocked roads from route calculations.
-- **Operations Dashboard:** Monitor incidents, inventory, allocations and planned routes.
-
-## 🛠️ Technology Stack
-
-| Component       | Technology               |
-| --------------- | ------------------------ |
-| Frontend        | React, Vite              |
-| Styling         | Tailwind CSS             |
-| Backend         | Python, FastAPI          |
-| Mapping         | Leaflet, OpenStreetMap   |
-| Route Algorithm | Dijkstra's Shortest Path |
-| Version Control | Git, GitHub              |
-
-## 🏗️ System Architecture
-
-```
-        RESQNET Dashboard
-          React + Vite
-               |
-               | API Requests
-               |
-        FastAPI Backend
-               |
-      +--------+---------+
-      |        |         |
-   Priority  Resource   Route
-   Analysis  Allocation Planning
-      |        |         |
-      +--------+---------+
-               |
-        Response Data
-               |
-       Dashboard + Map
+```text
+React + Vite
+     |
+Vercel Preview
+     |
+Render FastAPI
+     |
+     +---- GDACS monitoring
+     +---- Relief workflows
+     +---- Authentication and security
+     |
+PostgreSQL (Neon)
 ```
 
-## ⚙️ How It Works
 
-1. The system displays disaster incidents.
-2. A flood simulation introduces additional affected locations.
-3. Each incident receives a priority score based on severity and population.
-4. Available inventory is allocated according to calculated requirements.
-5. Resource shortages are identified.
-6. Dijkstra's algorithm calculates routes from the warehouse while avoiding blocked roads.
-7. The dashboard displays the resulting response plan.
+## Core algorithms and workflows
 
-## 🧮 Algorithms
+- **Incident monitoring:** Retrieves disaster information through GDACS and maintains snapshots for resilience when upstream data is unavailable.
+- **Inventory-aware allocation:** Computes proposed food, water and medicine allocations against warehouse stock, and reports shortages separately.
+- **Idempotent allocation requests:** Uses deterministic request identifiers to handle retries without creating duplicate allocation records.
+- **Approval-gated allocation:** Stores proposals as pending human approval; previewing an allocation does not deduct inventory.
+- **Road routing:** Uses the OSRM driving-route service to calculate estimated distance, duration and GeoJSON geometry between warehouses and incidents.
+- **Input and response validation:** Validates geographic coordinates and routing-provider measurements before returning route results.
 
-### Priority Scoring
+Routing results are estimates. Traffic, disaster-related road closures and route safety are not independently verified.
+## Local development
 
-Incidents are prioritised using severity weights and affected population.
-
-### Resource Allocation
-
-Available food, water and medicine are distributed according to incident requirements and remaining inventory.
-
-### Dijkstra's Shortest Path
-
-The route planner calculates shortest paths through a simulated road network while excluding blocked connections.
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Python
+Requirements:
+- Python 3.14
 - Node.js and npm
+- PostgreSQL 18
 - Git
 
-### 1. Clone the repository
+Clone:
 
-```
+```bash
 git clone https://github.com/rakshityagi83/RESQNET.git
 cd RESQNET
 ```
 
-### 2. Start the backend
+Frontend:
 
-```
-cd backend
-python -m venv venv
-```
-
-Activate the environment on Windows:
-
-```
-.\venv\Scripts\Activate.ps1
-```
-
-Install dependencies:
-
-```
-pip install fastapi uvicorn
-```
-
-Start the API:
-
-```
-uvicorn main:app --reload
-```
-
-Backend API: `http://127.0.0.1:8000`
-
-API documentation: `http://127.0.0.1:8000/docs`
-
-### 3. Start the frontend
-
-Open another terminal:
-
-```
+```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Open the frontend at:
+Backend setup:
 
-`http://localhost:5173`
+```powershell
+cd backend
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
 
-## 🌍 Expected Impact
+Follow [docs/DEVELOPMENT_AUTH.md](docs/DEVELOPMENT_AUTH.md) for guarded local backend startup.
 
-- Improve coordination during simulated disaster scenarios.
-- Support prioritisation of affected populations.
-- Help identify shortages in emergency supplies.
-- Demonstrate safer route planning around blocked roads.
-- Explore algorithm-assisted emergency logistics.
+## Testing and verification
 
-## 🔮 Future Scope
+Previously recorded verification results:
 
-- Integration with real-time weather and disaster information.
-- AI-assisted emergency report analysis.
-- Dynamic vehicle and delivery assignment.
-- Real-world road network integration.
-- Live inventory and warehouse synchronisation.
-- Multi-agent coordination for large-scale relief operations.
+| Test | Result |
+|---|---:|
+| Backend pytest suite | 548 passed |
+| Frontend tests | 117 passed |
+| PostgreSQL integration tests in CI | 94 passed |
+| Frontend production build | Successful |
+| Backend Docker image verification | Successful |
 
-## ⚠️ Limitations
+These are recorded test results, not a claim of exhaustive production certification.
 
-RESQNET currently uses simulated disaster incidents, inventory values and road-network data. Its route calculations are based on a simulated graph, not live GPS or real-world road conditions.
+## Staging
 
-The platform is a prototype for demonstrating disaster-response coordination concepts. It does not dispatch actual emergency services or vehicles.
+- Frontend: Vercel preview deployment.
+- Backend: Render staging service.
+- Database: Neon staging PostgreSQL.
 
-## 👥 Team
+Production services are separate and are not modified by local development.
 
-**Project:** RESQNET  
-**Theme:** Climate, Resource Infrastructure & Global Supply Resilience  
-**Problem Statement:** Autonomous Emergency Response & Supply Chain Logistics Swarm
+## Documentation
 
-**Team Members:**
+- [Development Authentication](docs/DEVELOPMENT_AUTH.md)
+- [Signed Login Proxy](docs/SIGNED_LOGIN_PROXY.md)
+- [Neon Staging Migration](docs/NEON_STAGING_MIGRATION.md)
+- [Vercel Staging Proxy](docs/VERCEL_STAGING_PROXY.md)
+- [GDACS Monitoring](docs/GDACS_MONITORING.md)
+- [GDACS Snapshot Persistence](docs/GDACS_SNAPSHOT_PERSISTENCE.md)
+- [Observability](docs/OBSERVABILITY.md)
+- [AI Analysis Quota](docs/AI_ANALYSIS_QUOTA.md)
+- [Containerization](docs/CONTAINERIZATION.md)
+- [Container CI](docs/CONTAINER_CI.md)
 
-- [Add team member 1]
-- [Add team member 2]
+## Limitations
 
----
+RESQNET is a software project and demonstration platform, not an operational emergency-response service.
 
-*Built as a hackathon prototype exploring intelligent disaster-response and relief coordination.*
+- External disaster feeds may be delayed or unavailable.
+- Historical and cached incidents are not live alerts.
+- Allocation and route outputs require independent validation.
+- The application does not dispatch emergency personnel or supplies.
+- Staging verification is not production certification.
+
+RESQNET must not be used as the sole source of information for real emergency decisions.
+
+## Project
+
+**RESQNET — Disaster Intelligence and Relief Coordination Network**
+
+Repository: https://github.com/rakshityagi83/RESQNET
